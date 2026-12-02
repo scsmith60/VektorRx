@@ -1,9 +1,7 @@
 -- 0013: Fast agent diff + ever-flagged counts RPCs for the VPN sync agent.
--- Cuts incremental sync time from ~24 min to ~5 min by:
---   1. Returning 5,000 compact rows per RPC call (1 jsonb row → bypasses PostgREST's 1,000-row cap, 5x fewer round-trips,
---      ~5x smaller payload, and no line_key / manufacturer / category strings held in Node RAM).
---   2. Computing COUNT(DISTINCT line_key) per (day, manufacturer, kind) inside Postgres instead of downloading
---      637k+ line_key strings into Node Sets.
+-- Uses plpgsql IF/ELSE so Postgres sees pure `id > $1 AND id < $2` bounds (NO `OR` predicates that
+-- break B-tree index seeks and cause full-table scans / statement timeouts on deep shards).
+-- Pairs with 0014_agent_id_index.sql covering index for pure Index-Only Scans (~10-20ms per page).
 -- Idempotent; safe to re-run. Run in the Supabase Dashboard SQL Editor.
 
 create or replace function public.vektorrx_agent_existing_page(
@@ -11,47 +9,81 @@ create or replace function public.vektorrx_agent_existing_page(
   p_after_id text default null,
   p_lo_id    text default null,
   p_hi_id    text default null,
-  p_limit    integer default 5000
+  p_limit    integer default 2000
 )
 returns jsonb
-language sql
+language plpgsql
 stable
 security definer
 set search_path = public
 set statement_timeout = '30s'
 as $$
-  with page as (
-    select
-      id,
-      resolved_at,
-      received_at,
-      expiration_date
-    from public.edi845_exceptions
-    where source_agent = 'vortex'
-      and received_at >= p_since
-      and (p_after_id is null or id > p_after_id)
-      and (p_after_id is not null or p_lo_id is null or id >= p_lo_id)
-      and (p_hi_id is null or id < p_hi_id)
-    order by id asc
-    limit greatest(1, least(coalesce(p_limit, 5000), 20000))
-  )
-  select jsonb_build_object(
-    'count',   (select count(*) from page),
-    'next_id', (select max(id) from page),
-    'rows',    coalesce(
-                 (
-                   select array_agg(
-                     id || '|' ||
-                     case when resolved_at is not null then '1' else '0' end || '|' ||
-                     (extract(epoch from received_at) * 1000)::bigint::text || '|' ||
-                     coalesce(to_char(expiration_date, 'YYYY-MM-DD'), '')
-                     order by id asc
-                   )
-                   from page
-                 ),
-                 array[]::text[]
-               )
-  );
+declare
+  v_limit integer := greatest(1, least(coalesce(p_limit, 2000), 10000));
+  v_lo    text    := coalesce(p_lo_id, '');
+  v_hi    text    := coalesce(p_hi_id, 'zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz');
+  v_res   jsonb;
+begin
+  if p_after_id is not null then
+    with page as (
+      select id, resolved_at, received_at, expiration_date
+      from public.edi845_exceptions
+      where source_agent = 'vortex'
+        and id > p_after_id
+        and id < v_hi
+        and received_at >= p_since
+      order by id asc
+      limit v_limit
+    )
+    select jsonb_build_object(
+      'count',   (select count(*) from page),
+      'next_id', (select max(id) from page),
+      'rows',    coalesce(
+                   (
+                     select array_agg(
+                       id || '|' ||
+                       case when resolved_at is not null then '1' else '0' end || '|' ||
+                       (extract(epoch from received_at) * 1000)::bigint::text || '|' ||
+                       coalesce(to_char(expiration_date, 'YYYY-MM-DD'), '')
+                       order by id asc
+                     )
+                     from page
+                   ),
+                   array[]::text[]
+                 )
+    ) into v_res;
+  else
+    with page as (
+      select id, resolved_at, received_at, expiration_date
+      from public.edi845_exceptions
+      where source_agent = 'vortex'
+        and id >= v_lo
+        and id < v_hi
+        and received_at >= p_since
+      order by id asc
+      limit v_limit
+    )
+    select jsonb_build_object(
+      'count',   (select count(*) from page),
+      'next_id', (select max(id) from page),
+      'rows',    coalesce(
+                   (
+                     select array_agg(
+                       id || '|' ||
+                       case when resolved_at is not null then '1' else '0' end || '|' ||
+                       (extract(epoch from received_at) * 1000)::bigint::text || '|' ||
+                       coalesce(to_char(expiration_date, 'YYYY-MM-DD'), '')
+                       order by id asc
+                     )
+                     from page
+                   ),
+                   array[]::text[]
+                 )
+    ) into v_res;
+  end if;
+
+  return v_res;
+end;
 $$;
 
 create or replace function public.vektorrx_agent_ever_counts(
