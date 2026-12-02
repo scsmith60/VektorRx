@@ -1,0 +1,577 @@
+/**
+ * Supabase data source. Reads facts written by the Vortex / TracePlus agents (service-role key,
+ * server-side) and performs analyst mutations under the signed-in user's JWT, so Row Level
+ * Security and the audit triggers in supabase/migrations apply to every write.
+ */
+import type {
+  AppRole,
+  ComparisonIssue,
+  CreateUserInput,
+  CreatedUserResult,
+  Edi845DailyStat,
+  Edi845ExceptionLine,
+  EdiVsSapComparisonRow,
+  EmailItem,
+  EmailMovement,
+  ExceptionCategory,
+  ExceptionCode,
+  ManagedUser,
+  QueryRequest,
+  QueryResult,
+  QuietRule,
+  Severity,
+  StagingAction,
+  StagingStatus,
+  SyncFrequency,
+  SyncSchedule,
+  SyncStatus,
+  UnloadedContractRecord,
+} from '../types'
+import { DEFAULT_SCHEDULE } from '../lib/schedule'
+import { evaluateSync } from '../lib/syncHealth'
+import { buildExpirySummary } from '../lib/expiry'
+import { isoDay } from '../lib/dates'
+import { requireSupabase } from '../lib/supabase'
+import { assertQueryTable, type DataSource, type RawData } from './sources'
+
+type Row = Record<string, unknown>
+
+const PAGE = 1000
+const s = (v: unknown): string => (v == null ? '' : String(v))
+const os = (v: unknown): string | undefined => (v == null || v === '' ? undefined : String(v))
+const n = (v: unknown): number => (v == null ? 0 : Number(v))
+const on = (v: unknown): number | undefined => (v == null ? undefined : Number(v))
+const iso = (v: unknown): string => (v ? new Date(String(v)).toISOString() : '')
+const oiso = (v: unknown): string | undefined => (v ? new Date(String(v)).toISOString() : undefined)
+
+function fail(error: { message: string } | null): void {
+  if (error) throw new Error(error.message)
+}
+
+/** PostgREST caps responses (default 1000 rows) - page through with stable ordering. */
+async function fetchAll(
+  build: (from: number, to: number) => PromiseLike<{ data: Row[] | null; error: { message: string } | null }>,
+): Promise<Row[]> {
+  const out: Row[] = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await build(from, from + PAGE - 1)
+    fail(error)
+    out.push(...(data ?? []))
+    if (!data || data.length < PAGE) break
+  }
+  return out
+}
+
+const mapEmail = (r: Row): EmailItem => ({
+  id: s(r.id),
+  receivedAt: iso(r.received_at),
+  subject: s(r.subject),
+  fromAddress: s(r.from_address),
+  category: s(r.category) as EmailItem['category'],
+  status: s(r.status) as EmailItem['status'],
+  resolvedAt: oiso(r.resolved_at),
+  assignedTo: os(r.assigned_to),
+  contractNumber: os(r.contract_number),
+  currentFolder: s(r.current_folder) || 'Inbox',
+  archivedAt: oiso(r.archived_at),
+  lastFolderChangeAt: oiso(r.last_folder_change_at),
+})
+
+const mapMovement = (r: Row): EmailMovement => ({
+  messageId: s(r.message_id),
+  fromFolder: os(r.from_folder),
+  toFolder: s(r.to_folder),
+  movedAt: iso(r.moved_at),
+})
+
+const mapStat = (r: Row): Edi845DailyStat => ({
+  day: s(r.day).slice(0, 10),
+  manufacturer: s(r.manufacturer),
+  gpo: s(r.gpo),
+  kind: s(r.kind) as Edi845DailyStat['kind'],
+  received: n(r.received),
+  loaded: n(r.loaded),
+  failed: n(r.failed),
+  pending: n(r.pending),
+  autoLoaded: n(r.auto_loaded),
+})
+
+const mapException = (r: Row): Edi845ExceptionLine => ({
+  id: s(r.id),
+  category: s(r.category) as ExceptionCategory,
+  reasonCode: s(r.reason_code) as ExceptionCode,
+  reasonLabel: s(r.reason_label),
+  severity: s(r.severity) as Severity,
+  contractNumber: s(r.contract_number),
+  manufacturer: s(r.manufacturer),
+  gpo: s(r.gpo),
+  batchId: s(r.batch_id),
+  receivedAt: iso(r.received_at),
+  effectiveDate: s(r.effective_date).slice(0, 10),
+  expirationDate: s(r.expiration_date).slice(0, 10),
+  ndc: os(r.ndc),
+  itemDescription: os(r.item_description),
+  ediPrice: on(r.edi_price),
+  sapPrice: on(r.sap_price),
+  uom: os(r.uom),
+  deaNumber: os(r.dea_number),
+  hin: os(r.hin),
+  customerName: os(r.customer_name),
+  customerAccount: os(r.customer_account),
+  fuzzyMatch: Boolean(r.fuzzy_match),
+  fuzzyMatchReason: os(r.fuzzy_match_reason),
+  fuzzySapName: os(r.fuzzy_sap_name),
+  isQuieted: Boolean(r.is_quieted),
+  quietReason: os(r.quiet_reason),
+  quietedBy: os(r.quieted_by),
+  quietedAt: oiso(r.quieted_at),
+  quietExpiresAt: oiso(r.quiet_expires_at),
+  quietRuleId: os(r.quiet_rule_id),
+})
+
+const mapUnloaded = (r: Row): UnloadedContractRecord => ({
+  contractNumber: s(r.contract_number),
+  manufacturer: s(r.manufacturer),
+  gpo: s(r.gpo),
+  effectiveDate: s(r.effective_date).slice(0, 10),
+  expirationDate: s(r.expiration_date).slice(0, 10),
+  lineCount: n(r.line_count),
+  pricingLineCount: n(r.pricing_line_count),
+  rosterLineCount: n(r.roster_line_count),
+  source: s(r.source) as UnloadedContractRecord['source'],
+  detectedAt: iso(r.detected_at),
+  sapStatus: s(r.sap_status) as UnloadedContractRecord['sapStatus'],
+  stagingStatus: s(r.staging_status) as StagingStatus,
+  stagedBy: os(r.staged_by),
+  stagedAt: oiso(r.staged_at),
+  suggestedAction: s(r.suggested_action),
+})
+
+const mapComparison = (r: Row): EdiVsSapComparisonRow => {
+  const ediPrice = on(r.edi_price)
+  const sapPrice = on(r.sap_price)
+  const hasBoth = ediPrice !== undefined && sapPrice !== undefined && sapPrice !== 0
+  return {
+    id: s(r.id),
+    kind: s(r.kind) as EdiVsSapComparisonRow['kind'],
+    contractNumber: s(r.contract_number),
+    manufacturer: s(r.manufacturer),
+    gpo: s(r.gpo),
+    ndc: os(r.ndc),
+    itemDescription: os(r.item_description),
+    deaNumber: os(r.dea_number),
+    hin: os(r.hin),
+    customerName: os(r.customer_name),
+    ediReceivedAt: iso(r.edi_received_at),
+    ediPrice,
+    sapPrice,
+    priceDelta: hasBoth ? Math.round((ediPrice - sapPrice) * 100) / 100 : undefined,
+    priceDeltaPct: hasBoth ? Math.round(((ediPrice - sapPrice) / sapPrice) * 10000) / 100 : undefined,
+    ediUom: os(r.edi_uom),
+    sapUom: os(r.sap_uom),
+    ediEffective: s(r.edi_effective).slice(0, 10),
+    ediExpiration: s(r.edi_expiration).slice(0, 10),
+    sapEffective: os(r.sap_effective)?.slice(0, 10),
+    sapExpiration: os(r.sap_expiration)?.slice(0, 10),
+    ediRosterStatus: os(r.edi_roster_status) as EdiVsSapComparisonRow['ediRosterStatus'],
+    sapRosterStatus: os(r.sap_roster_status) as EdiVsSapComparisonRow['sapRosterStatus'],
+    sapConditionStatus: (os(r.sap_condition_status) ?? 'ACTIVE') as EdiVsSapComparisonRow['sapConditionStatus'],
+    issues: ((r.issues as string[] | null) ?? []) as ComparisonIssue[],
+  }
+}
+
+const mapRule = (r: Row): QuietRule => ({
+  id: s(r.id),
+  name: s(r.name),
+  reasonCode: os(r.reason_code) as ExceptionCode | undefined,
+  category: os(r.category) as ExceptionCategory | undefined,
+  manufacturer: os(r.manufacturer),
+  ndc: os(r.ndc),
+  reason: s(r.reason),
+  expiresInDays: on(r.expires_in_days),
+  enabled: Boolean(r.enabled),
+  createdBy: s(r.created_by),
+  createdAt: iso(r.created_at),
+  matchCount: 0,
+})
+
+const mapSchedule = (r: Row): SyncSchedule => ({
+  enabled: r.enabled !== false,
+  frequency: (s(r.frequency) || DEFAULT_SCHEDULE.frequency) as SyncFrequency,
+  timeLocal: s(r.time_local) || DEFAULT_SCHEDULE.timeLocal,
+  timezone: s(r.timezone) || DEFAULT_SCHEDULE.timezone,
+  lookbackDays: n(r.lookback_days) || DEFAULT_SCHEDULE.lookbackDays,
+  fullEnabled: r.full_enabled !== false,
+  fullFrequency: s(r.full_frequency) === 'weekly' ? 'weekly' : 'nightly',
+  fullTimeLocal: s(r.full_time_local) || DEFAULT_SCHEDULE.fullTimeLocal,
+  // Before migration 0005 these columns do not exist: show the defaults, the agent just will not run a rescan.
+  rescanEnabled: r.rescan_enabled === undefined ? DEFAULT_SCHEDULE.rescanEnabled : r.rescan_enabled !== false,
+  rescanFrequency: (s(r.rescan_frequency) || DEFAULT_SCHEDULE.rescanFrequency) as SyncFrequency,
+  rescanTimeLocal: s(r.rescan_time_local) || DEFAULT_SCHEDULE.rescanTimeLocal,
+  lastRunAt: oiso(r.last_run_at),
+  lastRunMode: os(r.last_run_mode),
+  lastRunMessage: os(r.last_run_message),
+  lastRescanAt: oiso(r.last_rescan_at),
+  lastRescanMessage: os(r.last_rescan_message),
+  rescanReady: r.rescan_enabled !== undefined,
+  updatedBy: os(r.updated_by),
+  updatedAt: oiso(r.updated_at),
+})
+
+function chunk<T>(arr: T[], size: number): T[][] {
+  const out: T[][] = []
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size))
+  return out
+}
+
+/**
+ * Health of the EDI 845 pipeline only. Heartbeats from other writers (e.g. the 'outlook-flow' email feed)
+ * are deliberately ignored here - they say nothing about whether the Vortex agent is alive.
+ */
+async function loadSync(): Promise<SyncStatus> {
+  const sb = requireSupabase()
+  const [hb, pending, sched] = await Promise.all([
+    sb.from('agent_heartbeats').select('agent,last_seen,status,message').eq('agent', 'vortex').maybeSingle(),
+    sb.from('sync_requests').select('id', { count: 'exact', head: true }).in('status', ['REQUESTED', 'RUNNING']),
+    sb.from('agent_schedule').select('*').eq('id', 1).maybeSingle(),
+  ])
+  fail(hb.error)
+  const h = hb.data as Row | null
+  // A missing schedule table (migration 0004 not run) just disables the stale-data check.
+  const sc = sched.error ? null : (sched.data as Row | null)
+  return evaluateSync({
+    heartbeat: h ? { lastSeen: iso(h.last_seen), status: s(h.status), message: os(h.message) } : null,
+    schedule: sc
+      ? {
+          enabled: sc.enabled !== false,
+          frequency: (s(sc.frequency) || 'every_30m') as SyncFrequency,
+          lastRunAt: oiso(sc.last_run_at),
+          killRequestedAt: oiso(sc.kill_requested_at),
+          killRequestedBy: os(sc.kill_requested_by),
+        }
+      : null,
+    pendingRequests: pending.count ?? 0,
+  })
+}
+
+export const supabaseSource: DataSource = {
+  mode: 'SUPABASE',
+
+  async load(since): Promise<RawData> {
+    const sb = requireSupabase()
+    const sinceIso = since.toISOString()
+    const yearStart = isoDay(new Date(new Date().getFullYear(), 0, 1))
+    const [emails, movements, stats, exceptions, unloaded, comparison, rules, sync] = await Promise.all([
+      fetchAll((a, b) => sb.from('email_items').select('*').gte('received_at', sinceIso).order('id').range(a, b)),
+      fetchAll((a, b) => sb.from('email_movements').select('*').gte('moved_at', sinceIso).order('moved_at').range(a, b)),
+      fetchAll((a, b) =>
+        sb
+          .from('edi845_daily_stats')
+          .select('*')
+          .gte('day', yearStart)
+          .order('day')
+          .order('manufacturer')
+          .order('kind')
+          .range(a, b),
+      ),
+      // resolved_at is stamped by the agent when a line disappears from the SAP recon (fixed / manually loaded).
+      // Expired contracts are never loaded, so never shown (the agent also clears any already-stored ones).
+      fetchAll((a, b) =>
+        sb.from('edi845_exceptions').select('*').is('resolved_at', null).gte('received_at', sinceIso).gte('expiration_date', isoDay(new Date())).order('id').range(a, b),
+      ),
+      fetchAll((a, b) => sb.from('unloaded_contracts').select('*').gte('detected_at', sinceIso).order('contract_number').range(a, b)),
+      fetchAll((a, b) => sb.from('edi_sap_comparison').select('*').gte('edi_received_at', sinceIso).order('id').range(a, b)),
+      fetchAll((a, b) => sb.from('quiet_rules').select('*').order('created_at').range(a, b)),
+      loadSync(),
+    ])
+    // Optional: the table only exists after migration 0010. A missing table must never break the dashboard.
+    const expiryRes = await sb.from('contract_expiry_summary').select('kind,bucket,contracts,lines,updated_at')
+    const expiry = expiryRes.error ? undefined : buildExpirySummary((expiryRes.data ?? []) as Row[])
+    const exc = exceptions.map(mapException).sort((x, y) => y.receivedAt.localeCompare(x.receivedAt))
+    return {
+      emails: emails.map(mapEmail),
+      emailMovements: movements.map(mapMovement),
+      dailyStats: stats.map(mapStat),
+      exceptions: exc,
+      unloadedContracts: unloaded.map(mapUnloaded).sort((x, y) => y.detectedAt.localeCompare(x.detectedAt)),
+      comparison: comparison.map(mapComparison).sort((x, y) => y.ediReceivedAt.localeCompare(x.ediReceivedAt)),
+      quietRules: rules.map(mapRule).map((r) => ({ ...r, matchCount: exc.filter((l) => l.quietRuleId === r.id).length })),
+      sync,
+      expiry,
+    }
+  },
+
+  async quiet(ids, draft) {
+    const sb = requireSupabase()
+    // quieted_by / quieted_at are stamped server-side by trigger from the caller's JWT (cannot be spoofed).
+    for (const part of chunk(ids, 100)) {
+      const { error } = await sb
+        .from('edi845_exceptions')
+        .update({ is_quieted: true, quiet_reason: draft.reason, quiet_expires_at: draft.expiresAt ?? null, quiet_rule_id: null })
+        .in('id', part)
+      fail(error)
+    }
+  },
+
+  async unquiet(ids) {
+    const sb = requireSupabase()
+    for (const part of chunk(ids, 100)) {
+      const { error } = await sb
+        .from('edi845_exceptions')
+        .update({ is_quieted: false, quiet_reason: null, quiet_expires_at: null, quiet_rule_id: null })
+        .in('id', part)
+      fail(error)
+    }
+  },
+
+  async createRule(draft, actor) {
+    const sb = requireSupabase()
+    const { data, error } = await sb
+      .from('quiet_rules')
+      .insert({
+        name: draft.name,
+        reason_code: draft.reasonCode ?? null,
+        category: draft.category ?? null,
+        manufacturer: draft.manufacturer ?? null,
+        ndc: draft.ndc ?? null,
+        reason: draft.reason,
+        expires_in_days: draft.expiresInDays ?? null,
+        enabled: true,
+        created_by: actor.email,
+      })
+      .select('*')
+      .single()
+    fail(error)
+    const rule = mapRule(data as Row)
+    // Back-apply to existing active lines. New lines are quieted by the DB trigger on insert.
+    let q = sb
+      .from('edi845_exceptions')
+      .update(
+        {
+          is_quieted: true,
+          quiet_reason: draft.reason,
+          quiet_rule_id: rule.id,
+          quiet_expires_at: draft.expiresInDays ? new Date(Date.now() + draft.expiresInDays * 86_400_000).toISOString() : null,
+        },
+        { count: 'exact' },
+      )
+      .eq('is_quieted', false)
+    if (draft.reasonCode) q = q.eq('reason_code', draft.reasonCode)
+    if (draft.category) q = q.eq('category', draft.category)
+    if (draft.manufacturer) q = q.eq('manufacturer', draft.manufacturer)
+    if (draft.ndc) q = q.eq('ndc', draft.ndc)
+    const res = await q
+    fail(res.error)
+    return { rule, matched: res.count ?? 0 }
+  },
+
+  async setRuleEnabled(id, enabled) {
+    const { error } = await requireSupabase().from('quiet_rules').update({ enabled }).eq('id', id)
+    fail(error)
+  },
+
+  async deleteRule(id) {
+    const sb = requireSupabase()
+    // Lines the rule quieted return to the active queue (FK would otherwise just null the rule id).
+    const restore = await sb
+      .from('edi845_exceptions')
+      .update({ is_quieted: false, quiet_reason: null, quiet_expires_at: null, quiet_rule_id: null })
+      .eq('quiet_rule_id', id)
+    fail(restore.error)
+    const { error } = await sb.from('quiet_rules').delete().eq('id', id)
+    fail(error)
+  },
+
+  async stage(contractNumber, action: StagingAction) {
+    const status: StagingStatus = action === 'STAGE_FOR_LOAD' ? 'STAGED' : action === 'HOLD' ? 'ON_HOLD' : 'INFO_REQUESTED'
+    const { error } = await requireSupabase().from('unloaded_contracts').update({ staging_status: status }).eq('contract_number', contractNumber)
+    fail(error)
+  },
+
+  async sync(actor) {
+    const sb = requireSupabase()
+    // The Vortex agent polls sync_requests, pulls fresh 845 / SAP state, writes facts, then marks the request DONE.
+    const { error } = await sb.from('sync_requests').insert({ requested_by: actor.email, status: 'REQUESTED' })
+    fail(error)
+    return loadSync()
+  },
+
+  async releaseSync(actor) {
+    const sb = requireSupabase()
+    const now = new Date().toISOString()
+    const msg = `Released by ${actor.email}`
+    // 1) Flag the running scan: the agent polls this and discards in-flight results (0007).
+    const { error: killErr } = await sb
+      .from('agent_schedule')
+      .update({ kill_requested_at: now, kill_requested_by: actor.email })
+      .eq('id', 1)
+    // 2) Cancel queued / running manual requests so the queue unlocks immediately.
+    const { error: reqErr } = await sb
+      .from('sync_requests')
+      .update({ status: 'FAILED', message: msg, completed_at: now })
+      .in('status', ['REQUESTED', 'RUNNING'])
+    if (killErr && /kill_requested/.test(killErr.message)) {
+      throw new Error('Release job needs migration 0007_kill_requested.sql. Run it in the Supabase SQL Editor.')
+    }
+    fail(killErr)
+    fail(reqErr)
+    const status = await loadSync()
+    return { ...status, message: msg }
+  },
+
+  async getSchedule() {
+    const { data, error } = await requireSupabase().from('agent_schedule').select('*').eq('id', 1).maybeSingle()
+    if (error) {
+      throw new Error(
+        /agent_schedule/.test(error.message)
+          ? 'The schedule table is missing. Run migration 0004_sync_schedule_and_resolution.sql in the Supabase SQL Editor.'
+          : error.message,
+      )
+    }
+    return data ? mapSchedule(data as Row) : { ...DEFAULT_SCHEDULE }
+  },
+
+  async saveSchedule(schedule) {
+    const { data, error } = await requireSupabase()
+      .from('agent_schedule')
+      .update({
+        enabled: schedule.enabled,
+        frequency: schedule.frequency,
+        time_local: schedule.timeLocal,
+        timezone: schedule.timezone,
+        lookback_days: schedule.lookbackDays,
+        full_enabled: schedule.fullEnabled,
+        full_frequency: schedule.fullFrequency,
+        full_time_local: schedule.fullTimeLocal,
+        // Left out until migration 0005 has added the columns, so the other settings still save.
+        ...(schedule.rescanReady === false
+          ? {}
+          : {
+              rescan_enabled: schedule.rescanEnabled,
+              rescan_frequency: schedule.rescanFrequency,
+              rescan_time_local: schedule.rescanTimeLocal,
+            }),
+      })
+      .eq('id', 1)
+      .select('*')
+      .single()
+    if (error && /rescan_/.test(error.message)) {
+      throw new Error('The rescan settings need migration 0005_rescan_schedule.sql. Run it in the Supabase SQL Editor, then save again.')
+    }
+    fail(error)
+    return mapSchedule(data as Row)
+  },
+
+  async query(req: QueryRequest): Promise<QueryResult> {
+    assertQueryTable(req.table)
+    const sb = requireSupabase()
+    const t0 = performance.now()
+    let q = sb.from(req.table).select('*')
+    for (const f of req.filters) {
+      if (!f.column) continue
+      switch (f.operator) {
+        case 'eq':
+          q = q.eq(f.column, f.value)
+          break
+        case 'neq':
+          q = q.neq(f.column, f.value)
+          break
+        case 'ilike':
+          q = q.ilike(f.column, `%${f.value}%`)
+          break
+        case 'gt':
+          q = q.gt(f.column, f.value)
+          break
+        case 'gte':
+          q = q.gte(f.column, f.value)
+          break
+        case 'lt':
+          q = q.lt(f.column, f.value)
+          break
+        case 'lte':
+          q = q.lte(f.column, f.value)
+          break
+        case 'is_null':
+          q = q.is(f.column, null)
+          break
+        case 'not_null':
+          q = q.not(f.column, 'is', null)
+          break
+      }
+    }
+    if (req.orderBy) q = q.order(req.orderBy, { ascending: req.ascending })
+    const { data, error } = await q.limit(req.limit)
+    fail(error)
+    const rows = (data ?? []) as Row[]
+    return {
+      columns: rows.length ? Object.keys(rows[0]) : [],
+      rows,
+      rowCount: rows.length,
+      elapsedMs: Math.round(performance.now() - t0),
+      mode: 'SUPABASE',
+    }
+  },
+
+  async listUsers(): Promise<ManagedUser[]> {
+    const { data, error } = await requireSupabase()
+      .from('profiles')
+      .select('id,email,full_name,role,is_active,created_at')
+      .order('email')
+    fail(error)
+    return ((data ?? []) as Row[]).map((r) => ({
+      id: s(r.id),
+      email: s(r.email),
+      fullName: s(r.full_name) || s(r.email),
+      role: s(r.role) as AppRole,
+      isActive: Boolean(r.is_active),
+      createdAt: iso(r.created_at),
+    }))
+  },
+
+  async updateUserAccess(id, patch) {
+    const update: Record<string, unknown> = {}
+    if (patch.role) update.role = patch.role
+    if (patch.isActive !== undefined) update.is_active = patch.isActive
+    const { error } = await requireSupabase().from('profiles').update(update).eq('id', id)
+    fail(error)
+  },
+
+  async createUser(input: CreateUserInput, actor): Promise<CreatedUserResult> {
+    if (actor.role !== 'admin') throw new Error('Only admins can create users.')
+    const sb = requireSupabase()
+    const { data, error } = await sb.functions.invoke('create-user', { body: input })
+    if (error) {
+      // FunctionsHttpError carries the function's JSON body on .context (a Response).
+      let detail = error.message
+      const ctx = (error as { context?: Response }).context
+      if (ctx) {
+        try {
+          const body = (await ctx.clone().json()) as { error?: string; message?: string }
+          detail = body.error ?? body.message ?? detail
+        } catch {
+          /* keep the transport message */
+        }
+      }
+      if (/Failed to send a request to the Edge Function|404|not found/i.test(detail)) {
+        throw new Error(
+          'User creation service is not deployed yet. Run: supabase functions deploy create-user (see README > Admin user creation).',
+        )
+      }
+      throw new Error(detail)
+    }
+    const payload = data as { user?: Row; temporaryPassword?: string; error?: string } | null
+    if (!payload?.user) throw new Error(payload?.error ?? 'User creation failed.')
+    const r = payload.user
+    return {
+      user: {
+        id: s(r.id),
+        email: s(r.email),
+        fullName: s(r.full_name) || s(r.email),
+        role: s(r.role) as AppRole,
+        isActive: Boolean(r.is_active ?? true),
+        createdAt: iso(r.created_at) || new Date().toISOString(),
+      },
+      temporaryPassword: payload.temporaryPassword,
+    }
+  },
+}

@@ -1,0 +1,82 @@
+import type {
+  AppRole,
+  AppUser,
+  CreateUserInput,
+  CreatedUserResult,
+  Edi845DailyStat,
+  Edi845ExceptionLine,
+  EdiVsSapComparisonRow,
+  EmailItem,
+  EmailMovement,
+  ExpirySummary,
+  ManagedUser,
+  QueryRequest,
+  QueryResult,
+  QuietDraft,
+  QuietRule,
+  QuietRuleDraft,
+  StagingAction,
+  SyncSchedule,
+  SyncStatus,
+  UnloadedContractRecord,
+} from '../types'
+
+/** Everything a source must hand back before aggregation. */
+export interface RawData {
+  emails: EmailItem[]
+  emailMovements: EmailMovement[]
+  dailyStats: Edi845DailyStat[]
+  exceptions: Edi845ExceptionLine[]
+  unloadedContracts: UnloadedContractRecord[]
+  comparison: EdiVsSapComparisonRow[]
+  quietRules: QuietRule[]
+  sync: SyncStatus
+  expiry?: ExpirySummary
+}
+
+/**
+ * Contract implemented by the Supabase source (production) and the in-browser demo source.
+ * Wire a different backend (REST/GraphQL/SAP middleware) by implementing this interface.
+ */
+export interface DataSource {
+  mode: 'SUPABASE' | 'DEMO'
+  load(since: Date, now: Date): Promise<RawData>
+  quiet(ids: string[], draft: QuietDraft, actor: AppUser): Promise<void>
+  unquiet(ids: string[], actor: AppUser): Promise<void>
+  createRule(draft: QuietRuleDraft, actor: AppUser): Promise<{ rule: QuietRule; matched: number }>
+  setRuleEnabled(id: string, enabled: boolean): Promise<void>
+  deleteRule(id: string): Promise<void>
+  stage(contractNumber: string, action: StagingAction, actor: AppUser): Promise<void>
+  sync(actor: AppUser): Promise<SyncStatus>
+  /** Kill a hung sync / scheduled scan so the agent discards it. Manager+. */
+  releaseSync(actor: AppUser): Promise<SyncStatus>
+  /** The agent refresh schedule shown in the Command Center (Schedule tab). */
+  getSchedule(): Promise<SyncSchedule>
+  /** Manager+. The agent picks the change up on its next poll. */
+  saveSchedule(schedule: SyncSchedule, actor: AppUser): Promise<SyncSchedule>
+  query(req: QueryRequest): Promise<QueryResult>
+  listUsers(): Promise<ManagedUser[]>
+  updateUserAccess(id: string, patch: { role?: AppRole; isActive?: boolean }): Promise<void>
+  /** Admin-only. In Supabase mode this runs server-side via the create-user Edge Function. */
+  createUser(input: CreateUserInput, actor: AppUser): Promise<CreatedUserResult>
+}
+
+/** Tables exposed in the Query Center (allow-list; RLS still decides what rows come back). */
+export const QUERY_TABLES = [
+  'edi845_exceptions',
+  'edi_sap_comparison',
+  'unloaded_contracts',
+  'edi845_daily_stats',
+  'email_items',
+  'quiet_rules',
+  'exception_audit',
+  'agent_heartbeats',
+] as const
+
+export type QueryTable = (typeof QUERY_TABLES)[number]
+
+export function assertQueryTable(t: string): asserts t is QueryTable {
+  if (!(QUERY_TABLES as readonly string[]).includes(t)) throw new Error(`Table "${t}" is not queryable.`)
+}
+
+export const QUERY_LIMITS = [50, 100, 250, 500, 1000] as const

@@ -1,0 +1,325 @@
+/**
+ * In-browser demo data source: seeded mock data + localStorage persistence.
+ * Mirrors the Supabase schema (snake_case columns) so the Query Center behaves identically.
+ */
+import type {
+  AppUser,
+  CreateUserInput,
+  CreatedUserResult,
+  Edi845ExceptionLine,
+  ManagedUser,
+  QueryFilter,
+  QueryRequest,
+  QueryResult,
+  QuietRule,
+  StagingAction,
+  StagingStatus,
+  SyncSchedule,
+  SyncStatus,
+} from '../types'
+import { DEFAULT_SCHEDULE } from '../lib/schedule'
+import { getMockDataset } from '../data/mockVektorRxData'
+import { applyQuietRules, normalizeQuiet, withQuiet, withoutQuiet } from '../lib/quiet'
+import { DAY_MS } from '../lib/dates'
+import { demoStore } from './storage'
+import { DEMO_USERS, generateTempPassword, getAllDemoUsers } from './demoUsers'
+import { assertQueryTable, type DataSource, type RawData } from './sources'
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+export { DEMO_USERS }
+
+const toSnake = (k: string) => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
+
+function snakeRow(o: object): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(o).map(([k, v]) => [toSnake(k), v]))
+}
+
+function currentRules(): QuietRule[] {
+  return demoStore.rules.get() ?? getMockDataset().quietRules
+}
+
+function resolveExceptions(now: Date): { lines: Edi845ExceptionLine[]; rules: QuietRule[] } {
+  const base = getMockDataset().exceptions
+  const overrides = demoStore.quietOverrides.get()
+  const rules = currentRules()
+  const withOverrides = base.map((l) => {
+    if (!(l.id in overrides)) return l
+    const o = overrides[l.id]
+    return o ? withQuiet(l, o) : withoutQuiet(l)
+  })
+  const { lines, matchCounts } = applyQuietRules(withOverrides, rules, new Set(Object.keys(overrides)), now)
+  const normalized = lines.map((l) => normalizeQuiet(l, now))
+  const counted = rules.map((r) => ({
+    ...r,
+    matchCount: normalized.filter((l) => l.quietRuleId === r.id).length || matchCounts[r.id] || 0,
+  }))
+  return { lines: normalized, rules: counted }
+}
+
+function syncStatus(): SyncStatus {
+  const last = demoStore.lastSync.get() ?? new Date(Date.now() - 4 * 60_000).toISOString()
+  return { state: 'DEMO', lastSyncAt: last, source: 'mock', message: 'Demo data - connect Supabase to go live' }
+}
+
+export const demoSource: DataSource = {
+  mode: 'DEMO',
+
+  async load(_since, now): Promise<RawData> {
+    await sleep(180)
+    const ds = getMockDataset()
+    const { lines, rules } = resolveExceptions(now)
+    const staging = demoStore.staging.get()
+    return {
+      emails: ds.emails,
+      emailMovements: ds.emailMovements,
+      dailyStats: ds.dailyStats,
+      exceptions: lines,
+      unloadedContracts: ds.unloadedContracts.map((c) => {
+        const s = staging[c.contractNumber]
+        return s ? { ...c, stagingStatus: s.status, stagedBy: s.by, stagedAt: s.at } : c
+      }),
+      comparison: ds.comparison,
+      quietRules: rules,
+      sync: syncStatus(),
+      expiry: {
+        pricing: [
+          { days: 30, contracts: 6, lines: 214 },
+          { days: 60, contracts: 14, lines: 531 },
+          { days: 90, contracts: 23, lines: 902 },
+        ],
+        roster: [
+          { days: 30, contracts: 5, lines: 1240 },
+          { days: 60, contracts: 12, lines: 3105 },
+          { days: 90, contracts: 21, lines: 5388 },
+        ],
+        updatedAt: new Date(Date.now() - 35 * 60_000).toISOString(),
+      },
+    }
+  },
+
+  async quiet(ids, draft, actor) {
+    const o = demoStore.quietOverrides.get()
+    const at = new Date().toISOString()
+    for (const id of ids) o[id] = { reason: draft.reason, by: actor.fullName, at, expiresAt: draft.expiresAt }
+    demoStore.quietOverrides.set(o)
+  },
+
+  async unquiet(ids) {
+    const o = demoStore.quietOverrides.get()
+    for (const id of ids) o[id] = null
+    demoStore.quietOverrides.set(o)
+  },
+
+  async createRule(draft, actor) {
+    const rules = [...currentRules()]
+    const rule: QuietRule = {
+      id: `QR-${String(rules.length + 1).padStart(3, '0')}-${Date.now().toString(36)}`,
+      ...draft,
+      enabled: true,
+      createdBy: actor.fullName,
+      createdAt: new Date().toISOString(),
+      matchCount: 0,
+    }
+    const before = resolveExceptions(new Date()).lines.filter((l) => l.isQuieted).length
+    rules.push(rule)
+    demoStore.rules.set(rules)
+    const after = resolveExceptions(new Date()).lines.filter((l) => l.isQuieted).length
+    return { rule, matched: Math.max(0, after - before) }
+  },
+
+  async setRuleEnabled(id, enabled) {
+    demoStore.rules.set(currentRules().map((r) => (r.id === id ? { ...r, enabled } : r)))
+  },
+
+  async deleteRule(id) {
+    demoStore.rules.set(currentRules().filter((r) => r.id !== id))
+    // Lines the rule had quieted return to the active queue (explicit restore keeps audit simple in demo).
+    const o = demoStore.quietOverrides.get()
+    for (const l of resolveExceptions(new Date()).lines) if (l.quietRuleId === id) o[l.id] = null
+    demoStore.quietOverrides.set(o)
+  },
+
+  async stage(contractNumber, action: StagingAction, actor) {
+    const status: StagingStatus = action === 'STAGE_FOR_LOAD' ? 'STAGED' : action === 'HOLD' ? 'ON_HOLD' : 'INFO_REQUESTED'
+    const s = demoStore.staging.get()
+    s[contractNumber] = { status, by: actor.fullName, at: new Date().toISOString() }
+    demoStore.staging.set(s)
+  },
+
+  async sync() {
+    await sleep(1400)
+    demoStore.lastSync.set(new Date().toISOString())
+    return syncStatus()
+  },
+
+  async releaseSync(actor) {
+    await sleep(300)
+    return { ...syncStatus(), state: 'DEMO' as const, message: `Released by ${actor.email}` }
+  },
+
+  async getSchedule(): Promise<SyncSchedule> {
+    await sleep(60)
+    // Merge over the defaults so a schedule saved before the rescan settings existed still loads.
+    return { ...DEFAULT_SCHEDULE, ...(demoStore.schedule.get() ?? {}) }
+  },
+
+  async saveSchedule(schedule, actor): Promise<SyncSchedule> {
+    await sleep(200)
+    const saved: SyncSchedule = { ...schedule, updatedBy: actor.email, updatedAt: new Date().toISOString() }
+    demoStore.schedule.set(saved)
+    return saved
+  },
+
+  async query(req: QueryRequest): Promise<QueryResult> {
+    assertQueryTable(req.table)
+    await sleep(120)
+    const t0 = performance.now()
+    const rows = demoTableRows(req.table)
+    let out = rows.filter((r) => req.filters.every((f) => matchFilter(r, f)))
+    if (req.orderBy) {
+      const col = req.orderBy
+      out = [...out].sort((a, b) => compare(a[col], b[col]) * (req.ascending ? 1 : -1))
+    }
+    out = out.slice(0, req.limit)
+    return {
+      columns: out.length ? Object.keys(out[0]) : demoColumns(req.table),
+      rows: out,
+      rowCount: out.length,
+      elapsedMs: Math.round(performance.now() - t0),
+      mode: 'DEMO',
+    }
+  },
+
+  async listUsers(): Promise<ManagedUser[]> {
+    return getAllDemoUsers()
+      .map((u) => ({
+        id: u.id,
+        email: u.email,
+        fullName: u.fullName,
+        role: u.role,
+        isActive: u.isActive,
+        createdAt: u.createdAt ?? new Date(Date.now() - 90 * DAY_MS).toISOString(),
+      }))
+      .sort((a, b) => a.email.localeCompare(b.email))
+  },
+
+  async updateUserAccess(id: string, patch: { role?: AppUser['role']; isActive?: boolean }) {
+    const created = demoStore.createdUsers.get()
+    const target = created.find((u) => u.id === id)
+    if (target) {
+      demoStore.createdUsers.set(created.map((u) => (u.id === id ? { ...u, ...(patch.role ? { role: patch.role } : {}), ...(patch.isActive !== undefined ? { isActive: patch.isActive } : {}) } : u)))
+      return
+    }
+    if (DEMO_USERS.some((u) => u.id === id)) {
+      const o = demoStore.userOverrides.get()
+      o[id] = { ...(o[id] ?? {}), ...patch }
+      demoStore.userOverrides.set(o)
+      return
+    }
+    throw new Error(`User ${id} not found.`)
+  },
+
+  async createUser(input: CreateUserInput, actor: AppUser): Promise<CreatedUserResult> {
+    if (actor.role !== 'admin') throw new Error('Only admins can create users.')
+    const email = input.email.trim().toLowerCase()
+    if (!email) throw new Error('Email is required.')
+    if (getAllDemoUsers().some((u) => u.email.toLowerCase() === email)) throw new Error(`A user with email ${email} already exists.`)
+    const password = input.password?.trim() ? input.password.trim() : generateTempPassword()
+    if (password.length < 8) throw new Error('Password must be at least 8 characters.')
+    const now = new Date().toISOString()
+    const user = {
+      id: `demo-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e4)}`,
+      email,
+      fullName: input.fullName.trim() || email,
+      role: input.role,
+      password,
+      isActive: input.isActive ?? true,
+      createdAt: now,
+    }
+    demoStore.createdUsers.set([...demoStore.createdUsers.get(), user])
+    return {
+      user: { id: user.id, email: user.email, fullName: user.fullName, role: user.role, isActive: user.isActive, createdAt: now },
+      temporaryPassword: input.password ? undefined : password,
+    }
+  },
+}
+
+function demoTableRows(table: string): Record<string, unknown>[] {
+  const ds = getMockDataset()
+  const { lines, rules } = resolveExceptions(new Date())
+  switch (table) {
+    case 'edi845_exceptions':
+      return lines.map((l) => ({ ...snakeRow(l), fuzzy_match: l.fuzzyMatch ?? false, fuzzy_match_reason: l.fuzzyMatchReason ?? null, fuzzy_sap_name: l.fuzzySapName ?? null }))
+    case 'edi_sap_comparison':
+      return ds.comparison.map(snakeRow)
+    case 'unloaded_contracts':
+      return ds.unloadedContracts.map(snakeRow)
+    case 'edi845_daily_stats':
+      return ds.dailyStats.map(snakeRow)
+    case 'email_items':
+      return ds.emails.map(snakeRow)
+    case 'quiet_rules':
+      return rules.map(snakeRow)
+    case 'exception_audit':
+      return lines
+        .filter((l) => l.quietedAt)
+        .map((l) => ({
+          exception_id: l.id,
+          action: 'QUIET',
+          reason: l.quietReason,
+          actor: l.quietedBy,
+          at: l.quietedAt,
+        }))
+    case 'agent_heartbeats':
+      return [
+        { agent: 'vortex', last_seen: new Date().toISOString(), status: 'OK', message: 'demo' },
+        { agent: 'traceplus', last_seen: new Date().toISOString(), status: 'OK', message: 'demo' },
+      ]
+    default:
+      return []
+  }
+}
+
+const columnCache = new Map<string, string[]>()
+export function demoColumns(table: string): string[] {
+  const hit = columnCache.get(table)
+  if (hit) return hit
+  const rows = demoTableRows(table)
+  const cols = [...new Set(rows.slice(0, 2000).flatMap((r) => Object.keys(r)))]
+  columnCache.set(table, cols)
+  return cols
+}
+
+function compare(a: unknown, b: unknown): number {
+  if (a == null && b == null) return 0
+  if (a == null) return -1
+  if (b == null) return 1
+  if (typeof a === 'number' && typeof b === 'number') return a - b
+  return String(a).localeCompare(String(b))
+}
+
+function matchFilter(row: Record<string, unknown>, f: QueryFilter): boolean {
+  const v = row[f.column]
+  switch (f.operator) {
+    case 'is_null':
+      return v == null || v === ''
+    case 'not_null':
+      return !(v == null || v === '')
+    case 'ilike':
+      return String(v ?? '').toLowerCase().includes(f.value.toLowerCase())
+    case 'eq':
+      return String(v ?? '').toLowerCase() === f.value.toLowerCase()
+    case 'neq':
+      return String(v ?? '').toLowerCase() !== f.value.toLowerCase()
+    default: {
+      if (v == null) return false
+      const numeric = typeof v === 'number' && f.value.trim() !== '' && !Number.isNaN(Number(f.value))
+      const c = numeric ? (v as number) - Number(f.value) : String(v).localeCompare(f.value)
+      if (f.operator === 'gt') return c > 0
+      if (f.operator === 'gte') return c >= 0
+      if (f.operator === 'lt') return c < 0
+      return c <= 0
+    }
+  }
+}

@@ -1,0 +1,139 @@
+/**
+ * VektorRx service layer - the ONLY module UI components call for data.
+ *
+ * Source selection:
+ *   - Supabase configured  -> Postgres via supabaseSource (RLS + audit triggers enforce security)
+ *   - otherwise (dev/demo) -> mock data + localStorage via demoSource
+ *
+ * To plug in REST / GraphQL / SQL / SAP middleware, implement `DataSource` (see ./sources.ts)
+ * and return it from `activeSource` below.
+ */
+import type {
+  AppRole,
+  AppUser,
+  CreateUserInput,
+  DashboardSnapshot,
+  ManagedUser,
+  QueryRequest,
+  QueryResult,
+  QuietDraft,
+  QuietRule,
+  QuietRuleDraft,
+  StagingAction,
+  SyncSchedule,
+  SyncStatus,
+  Timeframe,
+} from '../types'
+import { isHm } from '../lib/schedule'
+import { isSupabaseConfigured } from '../lib/supabase'
+import { windowStart } from '../lib/dates'
+import { normalizeQuiet } from '../lib/quiet'
+import { buildEdiStats, buildEmailSummary, buildWeeklyHighlight, buildYtdHighlight } from './aggregate'
+import { demoColumns, demoSource } from './demoSource'
+import { supabaseSource } from './supabaseSource'
+import type { DataSource } from './sources'
+
+export const activeSource: DataSource = isSupabaseConfigured ? supabaseSource : demoSource
+
+export const dataMode = activeSource.mode
+
+/** Loads and aggregates everything the dashboard needs for the chosen timeframe. */
+export async function fetchDashboardSnapshot(timeframe: Timeframe): Promise<DashboardSnapshot> {
+  const now = new Date()
+  const since = windowStart(timeframe, now)
+  const raw = await activeSource.load(since, now)
+  const sinceMs = since.getTime()
+  const exceptions = raw.exceptions
+    .map((l) => normalizeQuiet(l, now))
+    .filter((l) => new Date(l.receivedAt).getTime() >= sinceMs)
+  return {
+    timeframe,
+    generatedAt: now.toISOString(),
+    mode: activeSource.mode,
+    sync: raw.sync,
+    email: buildEmailSummary(raw.emails, timeframe, now),
+    emailMovements: raw.emailMovements
+      .filter((m) => new Date(m.movedAt).getTime() >= sinceMs)
+      .sort((a, b) => a.movedAt.localeCompare(b.movedAt)),
+    edi845: buildEdiStats(raw.dailyStats, timeframe, now),
+    unloadedContracts: raw.unloadedContracts.filter((c) => new Date(c.detectedAt).getTime() >= sinceMs),
+    comparison: raw.comparison.filter((c) => new Date(c.ediReceivedAt).getTime() >= sinceMs),
+    exceptions,
+    quietRules: raw.quietRules,
+    expiry: raw.expiry,
+    weekly: buildWeeklyHighlight(raw.dailyStats, now),
+    ytd: buildYtdHighlight(raw.dailyStats, now),
+  }
+}
+
+/** Quiet one or many exception lines (single or bulk). A reason is required. */
+export async function quietExceptionLines(ids: string[], draft: QuietDraft, actor: AppUser): Promise<void> {
+  if (!ids.length) return
+  if (!draft.reason.trim()) throw new Error('A quiet reason is required.')
+  await activeSource.quiet(ids, { ...draft, reason: draft.reason.trim() }, actor)
+}
+
+/** Restore quieted lines to the active queue. */
+export async function unquietExceptionLines(ids: string[], actor: AppUser): Promise<void> {
+  if (!ids.length) return
+  await activeSource.unquiet(ids, actor)
+}
+
+export async function createQuietRule(draft: QuietRuleDraft, actor: AppUser): Promise<{ rule: QuietRule; matched: number }> {
+  if (!draft.name.trim() || !draft.reason.trim()) throw new Error('Rule name and reason are required.')
+  if (!draft.reasonCode && !draft.category && !draft.manufacturer?.trim() && !draft.ndc?.trim()) {
+    throw new Error('A rule needs at least one match criterion (reason code, category, manufacturer or NDC).')
+  }
+  return activeSource.createRule(
+    {
+      ...draft,
+      name: draft.name.trim(),
+      reason: draft.reason.trim(),
+      manufacturer: draft.manufacturer?.trim() || undefined,
+      ndc: draft.ndc?.trim() || undefined,
+    },
+    actor,
+  )
+}
+
+export const setQuietRuleEnabled = (id: string, enabled: boolean) => activeSource.setRuleEnabled(id, enabled)
+export const deleteQuietRule = (id: string) => activeSource.deleteRule(id)
+
+/** Stage / hold / request info for a contract that is in the 845 feed but not posted in SAP. */
+export const stageUnloadedContract = (contractNumber: string, action: StagingAction, actor: AppUser) =>
+  activeSource.stage(contractNumber, action, actor)
+
+/** Ask the ingestion agent (Vortex) to pull fresh EDI 845 + SAP state now. */
+export const syncEdiToSap = (actor: AppUser): Promise<SyncStatus> => activeSource.sync(actor)
+
+/** Kill the in-flight scan so the hung Fabric queries are discarded. Manager+. */
+export const releaseSync = (actor: AppUser): Promise<SyncStatus> => activeSource.releaseSync(actor)
+
+export const getSyncSchedule = (): Promise<SyncSchedule> => activeSource.getSchedule()
+
+/** Manager+: save the agent refresh schedule (validated here; RLS enforces the role in Supabase). */
+export async function saveSyncSchedule(schedule: SyncSchedule, actor: AppUser): Promise<SyncSchedule> {
+  if (!isHm(schedule.timeLocal) || !isHm(schedule.fullTimeLocal) || !isHm(schedule.rescanTimeLocal)) throw new Error('Times must look like 02:00.')
+  if (!Number.isFinite(schedule.lookbackDays) || schedule.lookbackDays < 7 || schedule.lookbackDays > 400) {
+    throw new Error('Lookback must be between 7 and 400 days.')
+  }
+  return activeSource.saveSchedule(schedule, actor)
+}
+
+export const runQuery = (req: QueryRequest): Promise<QueryResult> => activeSource.query(req)
+export const listManagedUsers = (): Promise<ManagedUser[]> => activeSource.listUsers()
+export const updateUserAccess = (id: string, patch: { role?: AppRole; isActive?: boolean }) =>
+  activeSource.updateUserAccess(id, patch)
+
+/** Column catalogue for the Query Center filter pickers (schema is identical in demo and Supabase). */
+export const queryColumns = demoColumns
+
+/** Admin-only: create a new VektorRx user (Supabase: via create-user Edge Function). */
+export async function createManagedUser(input: CreateUserInput, actor: AppUser) {
+  if (actor.role !== 'admin') throw new Error('Only admins can create users.')
+  const email = input.email.trim()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid email address.')
+  if (!input.fullName.trim()) throw new Error('Full name is required.')
+  if (input.password && input.password.length < 8) throw new Error('Password must be at least 8 characters.')
+  return activeSource.createUser({ ...input, email, fullName: input.fullName.trim() }, actor)
+}

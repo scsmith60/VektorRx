@@ -1,0 +1,345 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertCircle } from 'lucide-react'
+import type { AppUser, QuietDraft, QuietRule, QuietRuleDraft, StagingAction, Timeframe } from '../types'
+import type { Permissions } from '../auth/roles'
+import { useDashboard } from '../hooks/useDashboard'
+import { prefsStore, type MainTab, type UiPrefs } from '../services/storage'
+import { initialTheme, useTheme } from '../hooks/useTheme'
+import {
+  createQuietRule,
+  dataMode,
+  deleteQuietRule,
+  quietExceptionLines,
+  releaseSync,
+  setQuietRuleEnabled,
+  stageUnloadedContract,
+  syncEdiToSap,
+  unquietExceptionLines,
+} from '../services/vektorRxApi'
+import { withQuiet, withoutQuiet } from '../lib/quiet'
+import { CommandBar } from './CommandBar'
+import { KpiStrip } from './KpiStrip'
+import { ExpiringTile } from './ExpiringTile'
+import { HighlightsPanel } from './HighlightsPanel'
+import { ReconciliationView } from './ReconciliationView'
+import { UnloadedContracts } from './UnloadedContracts'
+import { ExceptionWorkbench } from './ExceptionWorkbench'
+import { EmailDrilldown } from './EmailDrilldown'
+import { QueryCenter } from './QueryCenter'
+import { AdminPanel } from './AdminPanel'
+import { Toasts } from './ui'
+import { cx, type Toast } from './uiUtils'
+
+interface Props {
+  user: AppUser
+  permissions: Permissions
+  onSignOut: () => void
+  onChangePassword: (current: string, next: string) => Promise<void>
+}
+
+export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Props) {
+  const [prefs, setPrefs] = useState<UiPrefs>(() => ({ ...prefsStore.get(), theme: initialTheme() }))
+  useTheme(prefs.theme)
+  const [query, setQuery] = useState('')
+  const [emailsOpen, setEmailsOpen] = useState(false)
+  const [syncing, setSyncing] = useState(false)
+  const [releasing, setReleasing] = useState(false)
+  const [toasts, setToasts] = useState<Toast[]>([])
+  const toastId = useRef(0)
+  const searchRef = useRef<HTMLInputElement>(null)
+
+  const { snapshot, loading, refreshing, error, refresh, patch } = useDashboard(prefs.timeframe, true)
+
+  const updatePrefs = useCallback((p: Partial<UiPrefs>) => {
+    setPrefs((cur) => {
+      const next = { ...cur, ...p }
+      prefsStore.set(next)
+      return next
+    })
+  }, [])
+
+  const dismiss = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), [])
+  const notify = useCallback(
+    (tone: Toast['tone'], text: string, action?: Toast['action']) => {
+      const id = ++toastId.current
+      setToasts((t) => [...t.slice(-3), { id, tone, text, action }])
+      window.setTimeout(() => dismiss(id), action ? 9000 : 5000)
+    },
+    [dismiss],
+  )
+
+  // "/" focuses global search from anywhere
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement
+      if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) {
+        e.preventDefault()
+        searchRef.current?.focus()
+        searchRef.current?.select()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const tab: MainTab =
+    (prefs.tab === 'query' && !permissions.canQuery) ||
+    (prefs.tab === 'admin' && !permissions.canAdmin) ||
+    (prefs.tab as string) === 'schedule' // old saved preference: Schedule now lives inside Admin
+      ? 'overview'
+      : prefs.tab
+
+  const activeCounts = useMemo(() => {
+    const ex = snapshot?.exceptions ?? []
+    return {
+      pricing: ex.filter((l) => l.category === 'PRICING_845' && !l.isQuieted).length,
+      roster: ex.filter((l) => l.category === 'ROSTERING_845' && !l.isQuieted).length,
+      quieted: ex.filter((l) => l.isQuieted).length,
+    }
+  }, [snapshot])
+
+  /* ---------------- mutations (optimistic + audited server-side) ---------------- */
+
+  const handleUnquiet = useCallback(
+    async (ids: string[], silent = false): Promise<boolean> => {
+      try {
+        await unquietExceptionLines(ids, user)
+        patch((s) => ({ ...s, exceptions: s.exceptions.map((l) => (ids.includes(l.id) ? withoutQuiet(l) : l)) }))
+        if (!silent) notify('ok', `Restored ${ids.length} line${ids.length === 1 ? '' : 's'} to the active queue`)
+        void refresh({ silent: true })
+        return true
+      } catch (e) {
+        notify('error', e instanceof Error ? e.message : 'Restore failed')
+        return false
+      }
+    },
+    [user, patch, notify, refresh],
+  )
+
+  const handleQuiet = useCallback(
+    async (ids: string[], draft: QuietDraft, rule?: QuietRuleDraft): Promise<boolean> => {
+      try {
+        await quietExceptionLines(ids, draft, user)
+        const at = new Date().toISOString()
+        patch((s) => ({
+          ...s,
+          exceptions: s.exceptions.map((l) => (ids.includes(l.id) ? withQuiet(l, { reason: draft.reason, by: user.fullName, at, expiresAt: draft.expiresAt }) : l)),
+        }))
+        notify('ok', `Quieted ${ids.length} line${ids.length === 1 ? '' : 's'}: ${draft.reason}`, {
+          label: 'Undo',
+          run: () => void handleUnquiet(ids, true),
+        })
+        if (rule) {
+          const { matched } = await createQuietRule(rule, user)
+          notify('info', `Rule "${rule.name}" created${matched ? ` - quieted ${matched} more matching line${matched === 1 ? '' : 's'}` : ''}`)
+        }
+        void refresh({ silent: true })
+        return true
+      } catch (e) {
+        notify('error', e instanceof Error ? e.message : 'Quiet failed')
+        void refresh({ silent: true })
+        return false
+      }
+    },
+    [user, patch, notify, refresh, handleUnquiet],
+  )
+
+  const handleCreateRule = useCallback(
+    async (draft: QuietRuleDraft): Promise<boolean> => {
+      try {
+        const { matched } = await createQuietRule(draft, user)
+        notify('ok', `Rule "${draft.name}" created - quieted ${matched} matching line${matched === 1 ? '' : 's'}`)
+        await refresh({ silent: true })
+        return true
+      } catch (e) {
+        notify('error', e instanceof Error ? e.message : 'Could not create rule')
+        return false
+      }
+    },
+    [user, notify, refresh],
+  )
+
+  const handleToggleRule = useCallback(
+    async (id: string, enabled: boolean): Promise<boolean> => {
+      try {
+        await setQuietRuleEnabled(id, enabled)
+        await refresh({ silent: true })
+        return true
+      } catch (e) {
+        notify('error', e instanceof Error ? e.message : 'Could not update rule')
+        return false
+      }
+    },
+    [notify, refresh],
+  )
+
+  const handleDeleteRule = useCallback(
+    async (rule: QuietRule): Promise<boolean> => {
+      try {
+        await deleteQuietRule(rule.id)
+        notify('ok', `Deleted rule "${rule.name}"`)
+        await refresh({ silent: true })
+        return true
+      } catch (e) {
+        notify('error', e instanceof Error ? e.message : 'Could not delete rule')
+        return false
+      }
+    },
+    [notify, refresh],
+  )
+
+  const handleStage = useCallback(
+    async (contractNumber: string, action: StagingAction) => {
+      try {
+        await stageUnloadedContract(contractNumber, action, user)
+        const label = action === 'STAGE_FOR_LOAD' ? 'staged for load' : action === 'HOLD' ? 'put on hold' : 'marked info-requested'
+        notify('ok', `${contractNumber} ${label}`)
+        await refresh({ silent: true })
+      } catch (e) {
+        notify('error', e instanceof Error ? e.message : 'Staging failed')
+      }
+    },
+    [user, notify, refresh],
+  )
+
+  const handleSync = useCallback(async () => {
+    setSyncing(true)
+    try {
+      const status = await syncEdiToSap(user)
+      notify('ok', dataMode === 'SUPABASE' ? 'Sync requested - the Vortex agent will pick it up shortly' : 'Demo sync complete')
+      patch((s) => ({ ...s, sync: status }))
+      await refresh({ silent: true })
+    } catch (e) {
+      notify('error', e instanceof Error ? e.message : 'Sync request failed')
+    } finally {
+      setSyncing(false)
+    }
+  }, [user, notify, patch, refresh])
+
+  const handleRelease = useCallback(async () => {
+    setReleasing(true)
+    try {
+      const status = await releaseSync(user)
+      notify('ok', 'Release sent - the agent is stopping the scan. Buttons unlock when it finishes.')
+      patch((s) => ({ ...s, sync: status }))
+      await refresh({ silent: true })
+    } catch (e) {
+      notify('error', e instanceof Error ? e.message : 'Release failed')
+    } finally {
+      setReleasing(false)
+    }
+  }, [user, notify, patch, refresh])
+
+  const tabs: { id: MainTab; label: string; badge?: number; show: boolean }[] = [
+    { id: 'overview', label: 'Overview', show: true },
+    { id: 'exceptions', label: '845 Exceptions', badge: activeCounts.pricing + activeCounts.roster, show: true },
+    { id: 'reconciliation', label: '845 vs SAP', show: true },
+    { id: 'contracts', label: 'Contracts Not Loaded', badge: snapshot?.unloadedContracts.length, show: true },
+    { id: 'highlights', label: 'Weekly & YTD Highlights', show: true },
+    { id: 'query', label: 'Query Center', show: permissions.canQuery },
+    { id: 'admin', label: 'Admin', show: permissions.canAdmin },
+  ]
+
+  return (
+    <div className="flex min-h-full flex-col">
+      <CommandBar
+        user={user}
+        permissions={permissions}
+        timeframe={prefs.timeframe}
+        onTimeframe={(t: Timeframe) => updatePrefs({ timeframe: t })}
+        showQuieted={prefs.showQuieted}
+        onShowQuieted={(v) => updatePrefs({ showQuieted: v })}
+        query={query}
+        onQuery={setQuery}
+        searchRef={searchRef}
+        sync={snapshot?.sync}
+        mode={snapshot?.mode ?? dataMode}
+        refreshing={refreshing}
+        onRefresh={() => void refresh()}
+        onSignOut={onSignOut}
+        onChangePassword={onChangePassword}
+        theme={prefs.theme}
+        onToggleTheme={() => updatePrefs({ theme: prefs.theme === 'dark' ? 'light' : 'dark' })}
+      />
+
+      <nav className="flex flex-wrap border-b border-obsidian-600/70 bg-obsidian-900/60 px-3" aria-label="Sections">
+        {tabs
+          .filter((t) => t.show)
+          .map((t) => (
+            <button key={t.id} className={cx('tab', tab === t.id && 'tab-active')} onClick={() => updatePrefs({ tab: t.id })} aria-current={tab === t.id ? 'page' : undefined}>
+              {t.label}
+              {t.badge !== undefined && (
+                <span className={cx('ml-1.5 rounded-full px-1.5 py-px font-mono text-[10px]', tab === t.id ? 'bg-vx-500/25 text-vx-300' : 'bg-obsidian-600 text-slate-400')}>{t.badge}</span>
+              )}
+            </button>
+          ))}
+      </nav>
+
+      <main className="flex-1 space-y-4 p-4">
+        {error && (
+          <div role="alert" className="flex items-center gap-2 rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+            <AlertCircle size={14} /> {error}
+            <button className="btn ml-auto !py-0.5" onClick={() => void refresh()}>
+              Retry
+            </button>
+          </div>
+        )}
+
+        {loading && !snapshot ? (
+          <div className="flex h-64 items-center justify-center text-sm text-slate-500">Loading VektorRx data…</div>
+        ) : snapshot ? (
+          <>
+            {tab === 'overview' && (
+              <>
+                <KpiStrip snapshot={snapshot} activeCounts={activeCounts} onNavigate={(t) => updatePrefs({ tab: t })} onOpenEmails={() => setEmailsOpen(true)} />
+                <ExpiringTile expiry={snapshot.expiry} />
+                <HighlightsPanel weekly={snapshot.weekly} ytd={snapshot.ytd} compact />
+                <UnloadedContracts contracts={snapshot.unloadedContracts} query={query} canStage={permissions.canStage} onStage={(c, a) => void handleStage(c, a)} />
+              </>
+            )}
+            {tab === 'exceptions' && (
+              <>
+                <KpiStrip snapshot={snapshot} activeCounts={activeCounts} onNavigate={(t) => updatePrefs({ tab: t })} onOpenEmails={() => setEmailsOpen(true)} />
+                <ExceptionWorkbench
+                  exceptions={snapshot.exceptions}
+                  rules={snapshot.quietRules}
+                  query={query}
+                  showQuieted={prefs.showQuieted}
+                  perms={permissions}
+                  onQuiet={handleQuiet}
+                  onUnquiet={(ids) => handleUnquiet(ids)}
+                  onCreateRule={handleCreateRule}
+                  onToggleRule={handleToggleRule}
+                  onDeleteRule={handleDeleteRule}
+                />
+              </>
+            )}
+            {tab === 'reconciliation' && <ReconciliationView rows={snapshot.comparison} query={query} />}
+            {tab === 'contracts' && <UnloadedContracts contracts={snapshot.unloadedContracts} query={query} canStage={permissions.canStage} onStage={(c, a) => void handleStage(c, a)} />}
+            {tab === 'highlights' && <HighlightsPanel weekly={snapshot.weekly} ytd={snapshot.ytd} />}
+            {tab === 'query' && permissions.canQuery && <QueryCenter mode={snapshot.mode} />}
+            {tab === 'admin' && permissions.canAdmin && (
+              <AdminPanel
+                currentUserId={user.id}
+                actor={user}
+                notify={(tone, text) => notify(tone, text)}
+                sync={snapshot.sync}
+                syncing={syncing}
+                onSyncNow={() => void handleSync()}
+                onRelease={() => void handleRelease()}
+                releasing={releasing}
+              />
+            )}
+          </>
+        ) : null}
+      </main>
+
+      <footer className="border-t border-obsidian-700/60 px-4 py-2 text-[10.5px] text-slate-600">
+        VektorRx &middot; EDI 845 = incoming pricing + roster feed &middot; 844 = outbound chargeback context &middot; {snapshot ? `snapshot ${new Date(snapshot.generatedAt).toLocaleTimeString()}` : ''}
+      </footer>
+
+      {emailsOpen && snapshot && <EmailDrilldown email={snapshot.email} movements={snapshot.emailMovements} query={query} onClose={() => setEmailsOpen(false)} />}
+      <Toasts toasts={toasts} dismiss={dismiss} />
+    </div>
+  )
+}

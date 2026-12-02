@@ -1,0 +1,250 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace;
+
+  /* Surfaces (dark defaults; remapped per-theme below via [data-theme]). */
+  --color-obsidian-950: #02050c;
+  --color-obsidian-900: #050b18;
+  --color-obsidian-850: #07101f;
+  --color-obsidian-800: #0a1527;
+  --color-obsidian-700: #101f38;
+  --color-obsidian-600: #17294a;
+  --color-obsidian-500: #223a64;
+
+  --color-vx-300: #7de8ff;
+  --color-vx-400: #38d4f5;
+  --color-vx-500: #14b8de;
+  --color-vx-600: #0891b2;
+  --color-vx-glow: rgb(56 212 245 / 0.35);
+}
+
+/* ------------------------------------------------------------------ */
+/* Theme remapping. Tailwind utilities read var(--color-*), so flipping */
+/* these tokens re-themes every surface, border and text class at once. */
+/* ------------------------------------------------------------------ */
+:root {
+  --chart-grid: #17294a;
+  --chart-axis: #223a64;
+  --chart-axis-fill: #7d8fab;
+  --chart-tooltip-bg: #0a1527;
+  --chart-tooltip-border: #223a64;
+  --chart-tooltip-fg: #cfe0f5;
+  --chart-tooltip-label: #7de8ff;
+  --chart-cursor: rgb(56 212 245 / 0.06);
+  --body-bg-1: rgb(20 184 222 / 0.1);
+  --body-bg-2: rgb(45 100 220 / 0.09);
+  --body-fg: #cfe0f5;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+
+  /* Surfaces: obsidian scale inverted to light grays/whites. */
+  --color-obsidian-950: #e2e8f0;
+  --color-obsidian-900: #f8fafc;
+  --color-obsidian-850: #ffffff;
+  --color-obsidian-800: #ffffff;
+  --color-obsidian-700: #f1f5f9;
+  --color-obsidian-600: #e2e8f0;
+  --color-obsidian-500: #cbd5e1;
+
+  /* Text: slate scale inverted so light-on-dark becomes dark-on-light. */
+  --color-slate-900: #f1f5f9;
+  --color-slate-800: #e2e8f0;
+  --color-slate-700: #cbd5e1;
+  --color-slate-600: #94a3b8;
+  --color-slate-500: #64748b;
+  --color-slate-400: #475569;
+  --color-slate-300: #334155;
+  --color-slate-200: #1e293b;
+  --color-slate-100: #0f172a;
+  --color-slate-50: #020617;
+
+  /* Accent text must darken to stay readable on white. */
+  --color-vx-300: #0891b2;
+  --color-vx-400: #0e7490;
+  --color-vx-glow: rgb(8 145 178 / 0.25);
+  --color-emerald-300: #059669;
+  --color-rose-300: #e11d48;
+  --color-amber-300: #d97706;
+  --color-violet-300: #7c3aed;
+  --color-cyan-300: #0891b2;
+
+  --chart-grid: #e2e8f0;
+  --chart-axis: #cbd5e1;
+  --chart-axis-fill: #64748b;
+  --chart-tooltip-bg: #ffffff;
+  --chart-tooltip-border: #cbd5e1;
+  --chart-tooltip-fg: #0f172a;
+  --chart-tooltip-label: #0891b2;
+  --chart-cursor: rgb(8 145 178 / 0.06);
+  --body-bg-1: rgb(20 184 222 / 0.07);
+  --body-bg-2: rgb(45 100 220 / 0.05);
+  --body-fg: #0f172a;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-obsidian-900);
+  color: var(--body-fg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  background-image:
+    radial-gradient(1200px 500px at 85% -10%, var(--body-bg-1), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, var(--body-bg-2), transparent 60%);
+  background-attachment: fixed;
+}
+
+::selection {
+  background: rgb(56 212 245 / 0.3);
+}
+
+/* slim scrollbars to match the command-center feel */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-obsidian-500) transparent;
+}
+
+@layer components {
+  .panel {
+    @apply rounded-lg border border-obsidian-600/70 bg-obsidian-800/80 backdrop-blur-sm;
+  }
+  .panel-title {
+    @apply text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-obsidian-500 bg-obsidian-700 px-2.5 py-1.5
+      text-xs font-medium text-slate-200 transition select-none
+      hover:border-vx-500/60 hover:bg-obsidian-600 hover:text-slate-100
+      focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-vx-400
+      disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-obsidian-500 disabled:hover:bg-obsidian-700;
+  }
+  .btn-primary {
+    @apply border-vx-500/70 bg-vx-600/30 text-vx-300 hover:bg-vx-500/40 hover:text-slate-100;
+  }
+  .btn-danger {
+    @apply border-rose-500/50 bg-rose-500/10 text-rose-300 hover:border-rose-400 hover:bg-rose-500/25 hover:text-slate-100;
+  }
+  .btn-ghost {
+    @apply border-transparent bg-transparent hover:bg-obsidian-700;
+  }
+  .input {
+    @apply w-full rounded-md border border-obsidian-500 bg-obsidian-900 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500
+      focus:border-vx-500 focus:outline-none focus:ring-1 focus:ring-vx-500/60 disabled:opacity-50;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide;
+  }
+  .th {
+    @apply sticky top-0 z-10 whitespace-nowrap border-b border-obsidian-600 bg-obsidian-700 px-2.5 py-1.5 text-left text-[10.5px] font-semibold uppercase tracking-wider text-slate-400;
+  }
+  .td {
+    @apply whitespace-nowrap border-b border-obsidian-700/70 px-2.5 py-1.5 text-xs;
+  }
+  .kbd {
+    @apply rounded border border-obsidian-500 bg-obsidian-900 px-1 font-mono text-[10px] text-slate-300;
+  }
+  .tab {
+    @apply relative px-3 py-2 text-xs font-medium text-slate-400 transition hover:text-slate-100;
+  }
+  .tab-active {
+    @apply text-vx-300 after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded after:bg-vx-400;
+  }
+}
+
+@keyframes vx-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes vx-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes vx-pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgb(52 211 153 / 0.5);
+  }
+  100% {
+    box-shadow: 0 0 0 7px rgb(52 211 153 / 0);
+  }
+}
+@keyframes vx-glow {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 12px rgb(56 212 245 / 0.25));
+  }
+  50% {
+    filter: drop-shadow(0 0 28px rgb(56 212 245 / 0.55));
+  }
+}
+@keyframes vx-ken-burns {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.08) translateY(-0.5%);
+  }
+}
+
+.anim-fade-in {
+  animation: vx-fade-in 0.35s ease-out both;
+}
+.anim-rise {
+  animation: vx-rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.anim-pulse-ring {
+  animation: vx-pulse-ring 1.8s ease-out infinite;
+}
+.anim-glow {
+  animation: vx-glow 3.2s ease-in-out infinite;
+}
+.anim-ken-burns {
+  animation: vx-ken-burns 14s ease-in-out infinite alternate;
+  will-change: transform;
+}
+/* Splash: entrance fade + slow cinematic zoom + glow pulse, combined so they don't override each other. */
+.anim-splash {
+  animation:
+    vx-fade-in 1.1s ease-out both,
+    vx-ken-burns 14s ease-in-out 1.1s infinite alternate,
+    vx-glow 3.2s ease-in-out infinite;
+  will-change: transform, filter;
+}
+/* Animated splash image already has motion baked in, so no extra zoom. */
+.anim-splash-animated {
+  animation:
+    vx-fade-in 1.1s ease-out both,
+    vx-glow 3.2s ease-in-out infinite;
+  will-change: filter;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-fade-in,
+  .anim-rise,
+  .anim-pulse-ring,
+  .anim-glow,
+  .anim-ken-burns,
+  .anim-splash,
+  .anim-splash-animated {
+    animation: none;
+  }
+}

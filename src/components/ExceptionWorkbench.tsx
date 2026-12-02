@@ -1,0 +1,617 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowDown, ArrowUp, BellOff, Bell, Download, Keyboard, VolumeX } from 'lucide-react'
+import type { Edi845ExceptionLine, ExceptionCategory, ExceptionCode, QuietDraft, QuietRule, QuietRuleDraft } from '../types'
+import type { Permissions } from '../auth/roles'
+import { CATEGORY_LABELS, EXCEPTION_CODES, SEVERITY_RANK } from '../lib/labels'
+import { downloadCsv, exceptionHaystack, fmtMoney, matchesQuery } from '../lib/format'
+import { formatDate, formatDateTime, relativeTime } from '../lib/dates'
+import { Badge, EmptyState, Modal, SectionHeader } from './ui'
+import { cx, severityTone } from './uiUtils'
+import { QuietDialog, RuleDialog } from './QuietDialogs'
+import { QuietRulesPanel } from './QuietRulesPanel'
+
+type View = 'PRICING_845' | 'ROSTERING_845' | 'QUIETED' | 'RULES'
+type SortKey = 'severity' | 'reason' | 'contract' | 'manufacturer' | 'received'
+const ROW_CAP = 400
+
+interface Props {
+  exceptions: Edi845ExceptionLine[]
+  rules: QuietRule[]
+  query: string
+  showQuieted: boolean
+  perms: Permissions
+  /** Handlers resolve true on success (they surface their own error toasts). */
+  onQuiet: (ids: string[], draft: QuietDraft, rule?: QuietRuleDraft) => Promise<boolean>
+  onUnquiet: (ids: string[]) => Promise<boolean>
+  onCreateRule: (draft: QuietRuleDraft) => Promise<boolean>
+  onToggleRule: (id: string, enabled: boolean) => Promise<boolean>
+  onDeleteRule: (rule: QuietRule) => Promise<boolean>
+}
+
+function compareBy(key: SortKey, a: Edi845ExceptionLine, b: Edi845ExceptionLine): number {
+  switch (key) {
+    case 'severity':
+      return SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]
+    case 'reason':
+      return a.reasonCode.localeCompare(b.reasonCode)
+    case 'contract':
+      return a.contractNumber.localeCompare(b.contractNumber)
+    case 'manufacturer':
+      return a.manufacturer.localeCompare(b.manufacturer)
+    case 'received':
+      return a.receivedAt.localeCompare(b.receivedAt)
+  }
+}
+
+function isTyping(t: EventTarget | null): boolean {
+  const el = t as HTMLElement | null
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
+}
+
+export function ExceptionWorkbench(p: Props) {
+  const { exceptions, rules, query, showQuieted, perms } = p
+  const [view, setView] = useState<View>('PRICING_845')
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [focusId, setFocusId] = useState<string | null>(null)
+  const [codeFilter, setCodeFilter] = useState<ExceptionCode | null>(null)
+  const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'received', dir: 'desc' })
+  const [quietTargets, setQuietTargets] = useState<Edi845ExceptionLine[] | null>(null)
+  const [ruleSeed, setRuleSeed] = useState<Partial<QuietRuleDraft> | null>(null)
+  const [ruleToDelete, setRuleToDelete] = useState<QuietRule | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [showKeys, setShowKeys] = useState(false)
+  const lastClicked = useRef<string | null>(null)
+  const rowRefs = useRef(new Map<string, HTMLTableRowElement>())
+
+  const searched = useMemo(() => exceptions.filter((l) => matchesQuery(exceptionHaystack(l), query)), [exceptions, query])
+  const counts = useMemo(() => {
+    const all = exceptions
+    return {
+      pricing: all.filter((l) => l.category === 'PRICING_845' && !l.isQuieted).length,
+      roster: all.filter((l) => l.category === 'ROSTERING_845' && !l.isQuieted).length,
+      quieted: all.filter((l) => l.isQuieted).length,
+    }
+  }, [exceptions])
+
+  const queueBase = useMemo(() => {
+    if (view === 'QUIETED') return searched.filter((l) => l.isQuieted)
+    if (view === 'RULES') return []
+    return searched.filter((l) => l.category === view && (showQuieted || !l.isQuieted))
+  }, [searched, view, showQuieted])
+
+  const codeCounts = useMemo(() => {
+    const m = new Map<ExceptionCode, number>()
+    for (const l of queueBase) m.set(l.reasonCode, (m.get(l.reasonCode) ?? 0) + 1)
+    return [...m.entries()].sort((a, b) => b[1] - a[1])
+  }, [queueBase])
+
+  const visible = useMemo(() => {
+    const rows = codeFilter ? queueBase.filter((l) => l.reasonCode === codeFilter) : queueBase
+    const dir = sort.dir === 'asc' ? 1 : -1
+    return [...rows].sort((a, b) => compareBy(sort.key, a, b) * dir || b.receivedAt.localeCompare(a.receivedAt))
+  }, [queueBase, codeFilter, sort])
+
+  const shown = useMemo(() => visible.slice(0, ROW_CAP), [visible])
+  // Selection only ever refers to rows that still exist in the current view.
+  const selLines = useMemo(() => visible.filter((l) => selected.has(l.id)), [visible, selected])
+  const focusLine = shown.find((l) => l.id === focusId) ?? null
+  const manufacturers = useMemo(() => [...new Set(exceptions.map((l) => l.manufacturer))].sort(), [exceptions])
+
+  const changeView = (v: View) => {
+    setView(v)
+    setSelected(new Set())
+    setFocusId(null)
+    setCodeFilter(null)
+  }
+
+  const toggle = useCallback((id: string, on?: boolean) => {
+    setSelected((s) => {
+      const n = new Set(s)
+      const next = on ?? !n.has(id)
+      if (next) n.add(id)
+      else n.delete(id)
+      return n
+    })
+  }, [])
+
+  const onCheck = (id: string, shift: boolean) => {
+    if (shift && lastClicked.current) {
+      const a = shown.findIndex((l) => l.id === lastClicked.current)
+      const b = shown.findIndex((l) => l.id === id)
+      if (a >= 0 && b >= 0) {
+        const [lo, hi] = a < b ? [a, b] : [b, a]
+        setSelected((s) => {
+          const n = new Set(s)
+          for (let i = lo; i <= hi; i++) n.add(shown[i].id)
+          return n
+        })
+        lastClicked.current = id
+        return
+      }
+    }
+    toggle(id)
+    lastClicked.current = id
+  }
+
+  const allSelected = shown.length > 0 && shown.every((l) => selected.has(l.id))
+
+  /** Lines an action should apply to: the selection, else the focused row. */
+  const actionable = useCallback(
+    (want: 'quiet' | 'restore'): Edi845ExceptionLine[] => {
+      const base = selLines.length ? selLines : focusLine ? [focusLine] : []
+      return base.filter((l) => (want === 'quiet' ? !l.isQuieted : l.isQuieted))
+    },
+    [selLines, focusLine],
+  )
+  const toQuiet = actionable('quiet')
+  const toRestore = actionable('restore')
+
+  const openQuiet = useCallback(() => {
+    if (!perms.canQuiet) return
+    const t = actionable('quiet')
+    if (t.length) setQuietTargets(t)
+  }, [perms.canQuiet, actionable])
+
+  const restore = useCallback(async () => {
+    if (!perms.canQuiet) return
+    const t = actionable('restore')
+    if (!t.length) return
+    setBusy(true)
+    try {
+      if (await p.onUnquiet(t.map((l) => l.id))) setSelected(new Set())
+    } finally {
+      setBusy(false)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [perms.canQuiet, actionable, p.onUnquiet])
+
+  // Keyboard triage
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
+      if (quietTargets || ruleSeed || ruleToDelete) return
+      const idx = focusId ? shown.findIndex((l) => l.id === focusId) : -1
+      const move = (d: number) => {
+        if (!shown.length) return
+        const n = Math.max(0, Math.min(shown.length - 1, (idx < 0 ? (d > 0 ? -1 : shown.length) : idx) + d))
+        setFocusId(shown[n].id)
+        if (e.shiftKey) toggle(shown[n].id, true)
+      }
+      switch (e.key) {
+        case 'j':
+        case 'J':
+        case 'ArrowDown':
+          e.preventDefault()
+          move(1)
+          break
+        case 'k':
+        case 'K':
+        case 'ArrowUp':
+          e.preventDefault()
+          move(-1)
+          break
+        case 'x':
+        case ' ':
+          if (focusId) {
+            e.preventDefault()
+            toggle(focusId)
+          }
+          break
+        case 'a':
+          e.preventDefault()
+          setSelected(allSelected ? new Set() : new Set(shown.map((l) => l.id)))
+          break
+        case 'q':
+          e.preventDefault()
+          openQuiet()
+          break
+        case 'u':
+          e.preventDefault()
+          void restore()
+          break
+        case 'n':
+          if (focusLine && perms.canManageRules) {
+            e.preventDefault()
+            setRuleSeed({ reasonCode: focusLine.reasonCode, manufacturer: focusLine.manufacturer, reason: focusLine.quietReason ?? '' })
+          }
+          break
+        case 'Escape':
+          setSelected(new Set())
+          break
+        case '1':
+          changeView('PRICING_845')
+          break
+        case '2':
+          changeView('ROSTERING_845')
+          break
+        case '3':
+          changeView('QUIETED')
+          break
+        case '4':
+          changeView('RULES')
+          break
+        case '?':
+          setShowKeys((v) => !v)
+          break
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [shown, focusId, allSelected, quietTargets, ruleSeed, ruleToDelete, openQuiet, restore, focusLine, perms.canManageRules, toggle])
+
+  useEffect(() => {
+    if (focusId) rowRefs.current.get(focusId)?.scrollIntoView({ block: 'nearest' })
+  }, [focusId])
+
+  const sortHeader = (key: SortKey, label: string, className = '') => (
+    <th className={cx('th cursor-pointer select-none hover:text-slate-100', className)} onClick={() => setSort((s) => ({ key, dir: s.key === key && s.dir === 'desc' ? 'asc' : 'desc' }))} aria-sort={sort.key === key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <span className="inline-flex items-center gap-0.5">
+        {label}
+        {sort.key === key && (sort.dir === 'asc' ? <ArrowUp size={10} /> : <ArrowDown size={10} />)}
+      </span>
+    </th>
+  )
+
+  const exportCsv = () =>
+    downloadCsv(
+      `vektorrx-845-${view.toLowerCase()}.csv`,
+      ['id', 'category', 'reasonCode', 'severity', 'contractNumber', 'manufacturer', 'gpo', 'ndc', 'itemDescription', 'ediPrice', 'sapPrice', 'uom', 'customerName', 'customerAccount', 'fuzzyMatch', 'fuzzyMatchReason', 'fuzzySapName', 'deaNumber', 'hin', 'effectiveDate', 'expirationDate', 'batchId', 'receivedAt', 'isQuieted', 'quietReason', 'quietedBy', 'quietedAt', 'quietExpiresAt'],
+      visible as unknown as Record<string, unknown>[],
+    )
+
+  const confirmQuiet = async (draft: QuietDraft, rule?: QuietRuleDraft) => {
+    if (!quietTargets) return
+    setBusy(true)
+    try {
+      const ok = await p.onQuiet(
+        quietTargets.map((l) => l.id),
+        draft,
+        rule,
+      )
+      if (ok) {
+        setQuietTargets(null)
+        setSelected(new Set())
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const tabBtn = (v: View, label: string, count: number | undefined, key: string) => (
+    <button key={v} className={cx('tab', view === v && 'tab-active')} onClick={() => changeView(v)}>
+      {label}
+      {count !== undefined && (
+        <span className={cx('ml-1.5 rounded-full px-1.5 py-px font-mono text-[10px]', view === v ? 'bg-vx-500/25 text-vx-300' : 'bg-obsidian-600 text-slate-400')}>{count}</span>
+      )}
+      <span className="kbd ml-1.5 opacity-60">{key}</span>
+    </button>
+  )
+
+  const ruleDisabledMsg = !perms.canQuiet ? 'Your role is read-only' : undefined
+  const isQueue = view === 'PRICING_845' || view === 'ROSTERING_845'
+
+  return (
+    <section className="panel overflow-hidden">
+      <SectionHeader
+        title="EDI 845 Exception Workbench"
+        subtitle="Pricing & rostering load exceptions from incoming EDI 845 - quiet the noise, work the rest"
+        actions={
+          <>
+            <button className="btn" onClick={() => setShowKeys(true)} title="Keyboard shortcuts (?)">
+              <Keyboard size={13} /> Shortcuts
+            </button>
+            {view !== 'RULES' && (
+              <button className="btn" onClick={exportCsv} disabled={!visible.length}>
+                <Download size={13} /> CSV
+              </button>
+            )}
+          </>
+        }
+      />
+      <div className="flex flex-wrap items-center border-b border-obsidian-600/70 px-2">
+        {tabBtn('PRICING_845', 'Pricing 845 Exceptions', counts.pricing, '1')}
+        {tabBtn('ROSTERING_845', 'Rostering 845 Exceptions', counts.roster, '2')}
+        {tabBtn('QUIETED', 'Quieted Lines', counts.quieted, '3')}
+        {tabBtn('RULES', 'Quiet Rules', rules.length, '4')}
+      </div>
+
+      {view === 'RULES' ? (
+        <QuietRulesPanel rules={rules} canManage={perms.canManageRules} onNew={() => setRuleSeed({})} onToggle={(id, en) => void p.onToggleRule(id, en)} onDelete={setRuleToDelete} />
+      ) : (
+        <>
+          {/* reason-code chips */}
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-obsidian-700/70 px-4 py-2">
+            <button className={cx('chip cursor-pointer ring-1', !codeFilter ? 'bg-vx-500/20 text-vx-300 ring-vx-500/40' : 'bg-obsidian-700 text-slate-400 ring-obsidian-500')} onClick={() => setCodeFilter(null)}>
+              All ({queueBase.length})
+            </button>
+            {codeCounts.map(([code, n]) => (
+              <button
+                key={code}
+                onClick={() => setCodeFilter(codeFilter === code ? null : code)}
+                className={cx('chip cursor-pointer ring-1', codeFilter === code ? 'bg-vx-500/20 text-vx-300 ring-vx-500/40' : 'bg-obsidian-700 text-slate-400 ring-obsidian-500 hover:text-slate-100')}
+                title={EXCEPTION_CODES[code].label}
+              >
+                {code} ({n})
+              </button>
+            ))}
+          </div>
+
+          {/* action bar */}
+          <div className={cx('flex flex-wrap items-center gap-2 border-b border-obsidian-700/70 px-4 py-2', selLines.length ? 'bg-vx-500/5' : '')}>
+            <span className="text-xs text-slate-400">
+              {selLines.length ? (
+                <>
+                  <b className="text-slate-100">{selLines.length}</b> selected
+                </>
+              ) : focusLine ? (
+                <>
+                  Focused: <span className="font-mono text-slate-200">{focusLine.id}</span>
+                </>
+              ) : (
+                'Click a row or use j / k to triage'
+              )}
+            </span>
+            {isQueue && (
+              <button className="btn btn-primary" onClick={openQuiet} disabled={!perms.canQuiet || busy || !toQuiet.length} title={ruleDisabledMsg ?? 'Quiet (q)'}>
+                <BellOff size={13} /> Quiet {toQuiet.length > 1 ? `${toQuiet.length} lines` : ''} <span className="kbd">q</span>
+              </button>
+            )}
+            {(view === 'QUIETED' || showQuieted) && (
+              <button className="btn" onClick={() => void restore()} disabled={!perms.canQuiet || busy || !toRestore.length} title={ruleDisabledMsg ?? 'Unquiet / restore (u)'}>
+                <Bell size={13} /> Unquiet / Restore {toRestore.length > 1 ? `${toRestore.length}` : ''} <span className="kbd">u</span>
+              </button>
+            )}
+            {perms.canManageRules && focusLine && (
+              <button className="btn" onClick={() => setRuleSeed({ reasonCode: focusLine.reasonCode, manufacturer: focusLine.manufacturer, ndc: focusLine.ndc })} title="Create a quiet rule from the focused line (n)">
+                <VolumeX size={13} /> Rule from line <span className="kbd">n</span>
+              </button>
+            )}
+            {selLines.length > 0 && (
+              <button className="btn btn-ghost" onClick={() => setSelected(new Set())}>
+                Clear
+              </button>
+            )}
+            {!perms.canQuiet && <Badge tone="amber">Read-only role</Badge>}
+          </div>
+
+          <div className="max-h-[56vh] overflow-auto">
+            {shown.length === 0 ? (
+              <EmptyState
+                title={view === 'QUIETED' ? 'No quieted lines' : 'No active exceptions'}
+                hint={view === 'QUIETED' ? 'Lines you quiet appear here with who / when / why, and can be restored in one click.' : 'Nothing matches the current timeframe, search and filters - or the queue is clear.'}
+              />
+            ) : (
+              <table className="w-full border-collapse">
+                <thead>
+                  <tr>
+                    <th className="th w-8">
+                      <input type="checkbox" className="accent-cyan-400" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(shown.map((l) => l.id)))} aria-label="Select all" />
+                    </th>
+                    {sortHeader('severity', 'Sev')}
+                    {sortHeader('reason', 'Reason')}
+                    {sortHeader('contract', 'Contract')}
+                    {sortHeader('manufacturer', 'Mfr / GPO')}
+                    {view === 'PRICING_845' && (
+                      <>
+                        <th className="th">NDC / Item</th>
+                        <th className="th text-right">845 Price</th>
+                        <th className="th text-right">SAP Price</th>
+                        <th className="th text-right">Var</th>
+                        <th className="th">UOM</th>
+                      </>
+                    )}
+                    {view === 'ROSTERING_845' && (
+                      <>
+                        <th className="th">Customer</th>
+                        <th className="th">DEA</th>
+                        <th className="th">HIN</th>
+                      </>
+                    )}
+                    {view === 'QUIETED' && (
+                      <>
+                        <th className="th">Line</th>
+                        <th className="th">Quiet reason</th>
+                        <th className="th">Quieted by</th>
+                        <th className="th">Quieted at</th>
+                        <th className="th">Expires</th>
+                      </>
+                    )}
+                    <th className="th">Effective</th>
+                    <th className="th">845 Batch</th>
+                    {sortHeader('received', 'Received')}
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((l) => {
+                    const isSel = selected.has(l.id)
+                    const isFocus = focusId === l.id
+                    const variance = l.ediPrice !== undefined && l.sapPrice ? ((l.ediPrice - l.sapPrice) / l.sapPrice) * 100 : undefined
+                    return (
+                      <tr
+                        key={l.id}
+                        ref={(el) => {
+                          if (el) rowRefs.current.set(l.id, el)
+                          else rowRefs.current.delete(l.id)
+                        }}
+                        onClick={() => setFocusId(l.id)}
+                        aria-selected={isSel}
+                        className={cx(
+                          'cursor-default border-l-2 transition-colors',
+                          isFocus ? 'border-l-vx-400 bg-vx-500/10' : 'border-l-transparent hover:bg-obsidian-700/50',
+                          isSel && 'bg-vx-500/15',
+                          l.isQuieted && view !== 'QUIETED' && 'opacity-55',
+                        )}
+                      >
+                        <td className="td" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            className="accent-cyan-400"
+                            checked={isSel}
+                            onChange={() => undefined}
+                            onClick={(e) => onCheck(l.id, e.shiftKey)}
+                            aria-label={`Select ${l.id}`}
+                          />
+                        </td>
+                        <td className="td">
+                          <Badge tone={severityTone(l.severity)}>{l.severity}</Badge>
+                        </td>
+                        <td className="td">
+                          <div className="font-medium text-slate-100">
+                            {l.reasonLabel}{' '}
+                            {l.fuzzyMatch && (
+                              <Badge
+                                tone="amber"
+                                title={`Possible match: name matches SAP${l.fuzzySapName ? ` “${l.fuzzySapName}”` : ''} but HIN / DEA differs${l.fuzzyMatchReason ? ` (${l.fuzzyMatchReason})` : ''}`}
+                              >
+                                Possible match
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="font-mono text-[10px] text-slate-500">
+                            {l.reasonCode}
+                            {l.isQuieted && view !== 'QUIETED' && (
+                              <span className="ml-1.5 text-violet-300" title={`${l.quietReason} - ${l.quietedBy}`}>
+                                <VolumeX size={10} className="mr-0.5 inline" />
+                                quieted
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="td font-mono text-slate-100">{l.contractNumber}</td>
+                        <td className="td">
+                          <div>{l.manufacturer}</div>
+                          <div className="text-[10.5px] text-slate-500">{l.gpo}</div>
+                        </td>
+                        {view === 'PRICING_845' && (
+                          <>
+                            <td className="td">
+                              <div className={cx('font-mono', l.reasonCode === 'INVALID_NDC' ? 'text-rose-300' : 'text-vx-300')}>{l.ndc || '(blank)'}</div>
+                              <div className="max-w-[220px] truncate text-[10.5px] text-slate-500">{l.itemDescription}</div>
+                            </td>
+                            <td className="td text-right font-mono">{fmtMoney(l.ediPrice)}</td>
+                            <td className="td text-right font-mono text-slate-400">{fmtMoney(l.sapPrice)}</td>
+                            <td className={cx('td text-right font-mono', variance !== undefined && Math.abs(variance) >= 0.5 ? (variance > 0 ? 'text-rose-300' : 'text-emerald-300') : 'text-slate-500')}>
+                              {variance === undefined ? '-' : `${variance > 0 ? '+' : ''}${variance.toFixed(1)}%`}
+                            </td>
+                            <td className={cx('td', l.reasonCode === 'UOM_MISMATCH' && 'text-amber-300')}>{l.uom}</td>
+                          </>
+                        )}
+                        {view === 'ROSTERING_845' && (
+                          <>
+                            <td className="td">
+                              <div>{l.customerName}</div>
+                              <div className={cx('font-mono text-[10.5px]', l.reasonCode === 'INACTIVE_CUSTOMER' ? 'text-amber-300' : 'text-slate-500')}>{l.customerAccount}</div>
+                            </td>
+                            <td className={cx('td font-mono', l.reasonCode === 'UNMATCHED_DEA' && 'text-rose-300')}>{l.deaNumber}</td>
+                            <td className={cx('td font-mono', l.reasonCode === 'UNMATCHED_HIN' && 'text-rose-300')}>{l.hin}</td>
+                          </>
+                        )}
+                        {view === 'QUIETED' && (
+                          <>
+                            <td className="td">
+                              <div className="text-[10.5px] text-slate-500">{CATEGORY_LABELS[l.category as ExceptionCategory]}</div>
+                              <div className="max-w-[200px] truncate text-slate-300">{l.category === 'PRICING_845' ? `${l.ndc || '(blank)'} ${l.itemDescription ?? ''}` : `${l.customerName ?? ''}`}</div>
+                            </td>
+                            <td className="td max-w-[220px] truncate text-slate-200" title={l.quietReason}>
+                              {l.quietReason}
+                            </td>
+                            <td className="td">
+                              {l.quietRuleId ? <Badge tone="violet">{l.quietedBy}</Badge> : <span className="text-slate-200">{l.quietedBy}</span>}
+                            </td>
+                            <td className="td text-slate-400" title={formatDateTime(l.quietedAt)}>
+                              {relativeTime(l.quietedAt)}
+                            </td>
+                            <td className="td text-slate-400">{l.quietExpiresAt ? formatDate(l.quietExpiresAt) : 'Until restored'}</td>
+                          </>
+                        )}
+                        <td className={cx('td text-slate-400', (l.reasonCode === 'FUTURE_EFFECTIVE' || l.reasonCode === 'EXPIRED_EFFECTIVE') && 'text-amber-300')}>
+                          {formatDate(l.effectiveDate)}
+                        </td>
+                        <td className="td font-mono text-[11px] text-slate-500">{l.batchId}</td>
+                        <td className="td text-slate-500" title={formatDateTime(l.receivedAt)}>
+                          {relativeTime(l.receivedAt)}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-obsidian-700/70 px-4 py-1.5 text-[11px] text-slate-500">
+            <span>
+              Showing {shown.length} of {visible.length}
+              {visible.length > ROW_CAP && ' (narrow with search or reason chips to see the rest)'}
+            </span>
+            <span className="hidden md:inline">
+              <span className="kbd">j</span> <span className="kbd">k</span> move &middot; <span className="kbd">x</span> select &middot; <span className="kbd">a</span> all &middot; <span className="kbd">q</span> quiet &middot; <span className="kbd">u</span> restore &middot; <span className="kbd">?</span> help
+            </span>
+          </div>
+        </>
+      )}
+
+      {quietTargets && <QuietDialog lines={quietTargets} canManageRules={perms.canManageRules} onClose={() => setQuietTargets(null)} onConfirm={(d, r) => void confirmQuiet(d, r)} />}
+      {ruleSeed && (
+        <RuleDialog
+          initial={ruleSeed}
+          exceptions={exceptions}
+          manufacturers={manufacturers}
+          onClose={() => setRuleSeed(null)}
+          onSave={(draft) => {
+            void p.onCreateRule(draft).then((ok) => ok && setRuleSeed(null))
+          }}
+        />
+      )}
+      {ruleToDelete && (
+        <Modal
+          title="Delete quiet rule?"
+          onClose={() => setRuleToDelete(null)}
+          footer={
+            <>
+              <button className="btn" onClick={() => setRuleToDelete(null)}>
+                Cancel
+              </button>
+              <button
+                className="btn btn-danger"
+                onClick={() => {
+                  const r = ruleToDelete
+                  setRuleToDelete(null)
+                  void p.onDeleteRule(r)
+                }}
+              >
+                Delete rule
+              </button>
+            </>
+          }
+        >
+          <p className="text-xs text-slate-300">
+            <b className="text-slate-100">{ruleToDelete.name}</b> will stop quieting new lines, and the <b className="text-slate-100">{ruleToDelete.matchCount}</b> line(s) it quieted return to the active queue.
+          </p>
+        </Modal>
+      )}
+      {showKeys && (
+        <Modal title="Keyboard triage" onClose={() => setShowKeys(false)}>
+          <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
+            {[
+              ['j / k  or  \u2193 / \u2191', 'Move focus down / up (hold Shift to extend selection)'],
+              ['x  or  Space', 'Toggle selection of the focused line'],
+              ['a', 'Select / deselect all visible lines'],
+              ['q', 'Quiet selected (or focused) lines'],
+              ['u', 'Unquiet / restore selected (or focused) lines'],
+              ['n', 'New quiet rule from the focused line (managers+)'],
+              ['1 2 3 4', 'Pricing / Rostering / Quieted / Rules'],
+              ['Esc', 'Clear selection'],
+              ['/', 'Focus global search'],
+              ['Shift + click', 'Range-select checkboxes'],
+            ].map(([k, d]) => (
+              <div key={k} className="contents">
+                <span className="kbd w-fit">{k}</span>
+                <span className="text-slate-300">{d}</span>
+              </div>
+            ))}
+          </div>
+        </Modal>
+      )}
+    </section>
+  )
+}

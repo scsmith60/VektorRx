@@ -1,0 +1,523 @@
+/**
+ * VektorRx domain model.
+ *
+ * IMPORTANT - EDI roles:
+ *  - EDI 845 is the INCOMING feed for BOTH contract pricing AND rostering
+ *    (eligible customer/member lists, DEA/HIN mappings, customer-level effective/expiration
+ *    dates, item/NDC pricing and wholesale/contract cost basis).
+ *  - EDI 844 is OUTGOING chargeback/claim context only. It is never used as a roster feed.
+ */
+
+export type Timeframe = 'TODAY' | 'WEEK' | 'YTD'
+
+export type AppRole = 'admin' | 'manager' | 'analyst' | 'viewer'
+
+export interface AppUser {
+  id: string
+  email: string
+  fullName: string
+  role: AppRole
+}
+
+export type IngestSource = 'vortex' | 'traceplus' | 'manual' | 'mock'
+
+/* ------------------------------------------------------------------ */
+/* Inbox / email                                                       */
+/* ------------------------------------------------------------------ */
+
+export type EmailCategory =
+  | 'EDI_845_DROP'
+  | 'CONTRACT_AMENDMENT'
+  | 'ROSTER_REQUEST'
+  | 'PRICING_INQUIRY'
+  | 'PORTAL_NOTICE'
+
+export type EmailStatus = 'OPEN' | 'IN_PROGRESS' | 'RESOLVED'
+
+export interface EmailItem {
+  id: string
+  receivedAt: string
+  subject: string
+  fromAddress: string
+  category: EmailCategory
+  status: EmailStatus
+  resolvedAt?: string
+  assignedTo?: string
+  contractNumber?: string
+  /** Mailbox folder the message physically sits in right now (Graph parentFolder displayName). */
+  currentFolder: string
+  /** First time the message was seen in the Archive folder. */
+  archivedAt?: string
+  /** When the message last changed folders (drives "time in current folder"). */
+  lastFolderChangeAt?: string
+}
+
+/** One folder change from the Graph delta feed — the received -> archived trail. */
+export interface EmailMovement {
+  messageId: string
+  fromFolder?: string
+  toFolder: string
+  movedAt: string
+}
+
+export interface EmailAgingBucket {
+  label: '< 4h' | '4-24h' | '1-3d' | '> 3d'
+  count: number
+  /** True when the bucket is past the 24h SLA. */
+  breachesSla: boolean
+}
+
+export interface EmailSummaryMetric {
+  received: number
+  resolved: number
+  open: number
+  inProgress: number
+  resolutionRate: number
+  slaHours: number
+  slaBreaches: number
+  aging: EmailAgingBucket[]
+  byCategory: { category: EmailCategory; received: number; resolved: number }[]
+  /** Open + in-progress items inside the window, oldest first (drill-down). */
+  openItems: EmailItem[]
+  /* Folder lifecycle (Graph delta feed) */
+  /** Open items sitting outside the Inbox, grouped by folder — hidden work. */
+  stuckByFolder: { folder: string; count: number }[]
+  /** Avg received -> archived for items that reached the Archive (null when none). */
+  avgReceivedToArchivedHours: number | null
+  /** Resolved items never archived — still cluttering the Inbox. */
+  resolvedUnarchived: number
+  /** Avg received -> resolved ("left the Inbox") in hours (null when none resolved). */
+  avgTimeToResolveHours: number | null
+  /** Avg hours an item spends sitting in its current folder before the next move. */
+  avgTimeInFolderHours: number | null
+}
+
+/* ------------------------------------------------------------------ */
+/* EDI 845 load stats                                                  */
+/* ------------------------------------------------------------------ */
+
+export interface Edi845LineStats {
+  received: number
+  loaded: number
+  failed: number
+  pending: number
+  /** Loaded without any human touch. */
+  autoLoaded: number
+  /** loaded / received (0..1). */
+  loadRate: number
+}
+
+export interface Edi845LoadStats {
+  pricingLines: Edi845LineStats
+  rosterLines: Edi845LineStats
+  totalReceived: number
+  totalLoaded: number
+  totalFailed: number
+  totalPending: number
+  loadRate: number
+  autoLoadRate: number
+}
+
+/* ------------------------------------------------------------------ */
+/* Contracts not loaded                                                */
+/* ------------------------------------------------------------------ */
+
+export type ContractSource = 'EDI_845' | 'EMAIL' | 'PORTAL'
+export type SapPostingStatus = 'MISSING' | 'UNPOSTED' | 'PARTIAL'
+export type StagingStatus = 'NOT_STAGED' | 'STAGED' | 'ON_HOLD' | 'INFO_REQUESTED'
+export type StagingAction = 'STAGE_FOR_LOAD' | 'HOLD' | 'REQUEST_INFO'
+
+export interface UnloadedContractRecord {
+  contractNumber: string
+  manufacturer: string
+  gpo: string
+  effectiveDate: string
+  expirationDate: string
+  lineCount: number
+  pricingLineCount: number
+  rosterLineCount: number
+  source: ContractSource
+  detectedAt: string
+  sapStatus: SapPostingStatus
+  stagingStatus: StagingStatus
+  stagedBy?: string
+  stagedAt?: string
+  suggestedAction: string
+}
+
+/* ------------------------------------------------------------------ */
+/* EDI 845 vs SAP reconciliation                                       */
+/* ------------------------------------------------------------------ */
+
+export type ComparisonKind = 'PRICING' | 'ROSTER'
+
+export type ComparisonIssue =
+  | 'PRICE_DELTA'
+  | 'UOM_MISMATCH'
+  | 'DATE_OVERLAP'
+  | 'MISSING_DEA_HIN'
+  | 'MISSING_IN_SAP'
+  | 'ROSTER_STATUS_DIFF'
+
+export type RosterStatus = 'ACTIVE' | 'ADD' | 'DROP' | 'NONE'
+
+export interface EdiVsSapComparisonRow {
+  id: string
+  kind: ComparisonKind
+  contractNumber: string
+  manufacturer: string
+  gpo: string
+  ndc?: string
+  itemDescription?: string
+  deaNumber?: string
+  hin?: string
+  customerName?: string
+  ediReceivedAt: string
+
+  ediPrice?: number
+  sapPrice?: number
+  priceDelta?: number
+  priceDeltaPct?: number
+  ediUom?: string
+  sapUom?: string
+
+  ediEffective: string
+  ediExpiration: string
+  sapEffective?: string
+  sapExpiration?: string
+
+  ediRosterStatus?: RosterStatus
+  sapRosterStatus?: RosterStatus
+  sapConditionStatus: 'ACTIVE' | 'INACTIVE' | 'NOT_FOUND' | 'BLOCKED'
+
+  issues: ComparisonIssue[]
+}
+
+/* ------------------------------------------------------------------ */
+/* EDI 845 exception workbench                                         */
+/* ------------------------------------------------------------------ */
+
+export type ExceptionCategory = 'PRICING_845' | 'ROSTERING_845'
+
+export type PricingExceptionCode =
+  | 'PRICE_VARIANCE'
+  | 'INVALID_NDC'
+  | 'UOM_MISMATCH'
+  | 'FUTURE_EFFECTIVE'
+  | 'EXPIRED_EFFECTIVE'
+  | 'DUPLICATE_LINE'
+  /** SAP/Vistex recon: NDC is on the 845 but not on the chargeback contract. */
+  | 'PRODUCT_NOT_ON_CONTRACT'
+  /** SAP/Vistex recon: product effective/expiration dates differ from SAP. */
+  | 'PRODUCT_DATE_MISMATCH'
+  /** SAP/Vistex recon: group contract dates differ from SAP. */
+  | 'PRICE_CONTRACT_DATES'
+
+export type RosterExceptionCode =
+  | 'UNMATCHED_DEA'
+  | 'UNMATCHED_HIN'
+  /** Non-HIN/DEA party type (91/PI/SL/...) that resolves to no customer - incorrect licensure sent. */
+  | 'UNMATCHED_PARTY_TYPE'
+  | 'INACTIVE_CUSTOMER'
+  | 'ROSTER_DATE_CONFLICT'
+  | 'MEMBER_DROPPED'
+  | 'MEMBER_ADDED'
+  /** SAP/Vistex recon: customer exists in SAP but is not on the chargeback contract. */
+  | 'CUSTOMER_NOT_ON_CONTRACT'
+  /** SAP/Vistex recon: group contract dates differ from SAP. */
+  | 'ROSTER_CONTRACT_DATES'
+
+export type ExceptionCode = PricingExceptionCode | RosterExceptionCode
+export type Severity = 'HIGH' | 'MEDIUM' | 'LOW'
+
+export interface Edi845ExceptionLine {
+  id: string
+  category: ExceptionCategory
+  reasonCode: ExceptionCode
+  reasonLabel: string
+  severity: Severity
+  contractNumber: string
+  manufacturer: string
+  gpo: string
+  /** 845 interchange / batch control number. */
+  batchId: string
+  receivedAt: string
+  effectiveDate: string
+  expirationDate: string
+
+  // pricing context
+  ndc?: string
+  itemDescription?: string
+  ediPrice?: number
+  sapPrice?: number
+  uom?: string
+
+  // roster context
+  deaNumber?: string
+  hin?: string
+  customerName?: string
+  customerAccount?: string
+
+  /** Party name matches a SAP customer but the HIN / DEA number does not (wrong-licensee suspect). */
+  fuzzyMatch?: boolean
+  /** e.g. NAME_MATCH. */
+  fuzzyMatchReason?: string
+  /** SAP customer name the party name matched (number differs). */
+  fuzzySapName?: string
+
+  // quiet state (TracePulse-style)
+  isQuieted: boolean
+  quietReason?: string
+  quietedBy?: string
+  quietedAt?: string
+  /** After this timestamp the quiet lapses and the line returns to the active queue. */
+  quietExpiresAt?: string
+  quietRuleId?: string
+}
+
+export interface QuietRule {
+  id: string
+  name: string
+  /** Any combination of criteria; a rule needs at least one. All provided criteria must match. */
+  reasonCode?: ExceptionCode
+  category?: ExceptionCategory
+  manufacturer?: string
+  ndc?: string
+  reason: string
+  /** Days the quiet remains in force once applied; undefined = until restored. */
+  expiresInDays?: number
+  enabled: boolean
+  createdBy: string
+  createdAt: string
+  matchCount: number
+}
+
+export interface QuietDraft {
+  reason: string
+  expiresAt?: string
+}
+
+export interface QuietRuleDraft {
+  name: string
+  reasonCode?: ExceptionCode
+  category?: ExceptionCategory
+  manufacturer?: string
+  ndc?: string
+  reason: string
+  expiresInDays?: number
+}
+
+/* ------------------------------------------------------------------ */
+/* Highlights                                                          */
+/* ------------------------------------------------------------------ */
+
+export interface SeriesPoint {
+  /** Display label (day name, date, or month). */
+  label: string
+  /** ISO start of the bucket. */
+  key: string
+  pricingReceived: number
+  pricingLoaded: number
+  rosterReceived: number
+  rosterLoaded: number
+  received: number
+  loaded: number
+  failed: number
+  autoLoaded: number
+  /** failed / received (0..1) - exception rate for the trend line. */
+  exceptionRate: number
+}
+
+export interface ManufacturerVolume {
+  manufacturer: string
+  gpo: string
+  lines: number
+  loaded: number
+  loadRate: number
+}
+
+export interface HighlightCallout {
+  tone: 'win' | 'bottleneck'
+  title: string
+  detail: string
+}
+
+export interface PeriodHighlight {
+  period: 'WEEKLY' | 'YTD'
+  title: string
+  rangeLabel: string
+  granularity: 'DAY' | 'WEEK' | 'MONTH'
+  series: SeriesPoint[]
+  totalReceived: number
+  totalLoaded: number
+  loadRate: number
+  autoLoadRate: number
+  peakLabel: string
+  peakLoaded: number
+  /** Percentage-point change in exception rate: second half vs first half of the period. */
+  exceptionReductionPct: number
+  /** Human label for the comparison baseline, e.g. "vs. last week". */
+  exceptionReductionBasis: string
+  topManufacturers: ManufacturerVolume[]
+  callouts: HighlightCallout[]
+}
+
+/* ------------------------------------------------------------------ */
+/* Snapshot & sync                                                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * LIVE    agent heartbeat is fresh and the last scheduled refresh is on time
+ * SYNCING agent is refreshing right now
+ * STALE   agent is alive but data is older than the schedule says it should be
+ * OFFLINE no heartbeat from the EDI agent (laptop off / agent stopped / VPN down)
+ * ERROR   the agent reported a failed refresh
+ */
+export type SyncState = 'LIVE' | 'SYNCING' | 'STALE' | 'OFFLINE' | 'ERROR' | 'DEMO'
+
+export interface SyncStatus {
+  state: SyncState
+  /** When data was last refreshed successfully. */
+  lastSyncAt?: string
+  /** When the EDI agent last reported in (can be newer than lastSyncAt). */
+  lastHeartbeatAt?: string
+  source: IngestSource
+  message?: string
+}
+
+/** How often the Vortex agent refreshes EDI 845 data. Set in the Command Center, read by the agent. */
+export type SyncFrequency = 'every_15m' | 'every_30m' | 'hourly' | 'every_2h' | 'every_4h' | 'every_6h' | 'every_12h' | 'daily' | 'weekdays'
+
+export interface SyncSchedule {
+  enabled: boolean
+  frequency: SyncFrequency
+  /** "HH:mm" - run time for daily / weekdays, anchor for interval frequencies. */
+  timeLocal: string
+  timezone: string
+  /** Days covered by each scheduled (rolling) refresh. */
+  lookbackDays: number
+  /** Full pass (back to Jan 1 of last year) - nightly or weekly. */
+  fullEnabled: boolean
+  fullFrequency: 'nightly' | 'weekly'
+  fullTimeLocal: string
+  /**
+   * Rescan of exceptions that were only waiting for SAP master data: when a product / customer shows up in SAP,
+   * lines that were "unknown NDC" / "unmatched customer" are re-checked against contracts. Same time zone as above.
+   */
+  rescanEnabled: boolean
+  rescanFrequency: SyncFrequency
+  rescanTimeLocal: string
+  /** Written by the agent. */
+  lastRunAt?: string
+  lastRunMode?: string
+  lastRunMessage?: string
+  lastRescanAt?: string
+  lastRescanMessage?: string
+  /** False when the database has no rescan columns yet (migration 0005 not run) - the agent will not rescan. */
+  rescanReady?: boolean
+  updatedBy?: string
+  updatedAt?: string
+}
+
+/** SAP chargeback agreements ending within the next N days (cumulative: 60 includes 30). */
+export interface ExpiryWindow {
+  days: 30 | 60 | 90
+  contracts: number
+  lines: number
+}
+
+/** Overview "Expiring" tile: contract x product lines (pricing) and contract x customer lines (roster). */
+export interface ExpirySummary {
+  pricing: ExpiryWindow[]
+  roster: ExpiryWindow[]
+  /** When the agent last counted them. */
+  updatedAt?: string
+}
+
+export interface DashboardSnapshot {
+  timeframe: Timeframe
+  generatedAt: string
+  mode: 'SUPABASE' | 'DEMO'
+  sync: SyncStatus
+  email: EmailSummaryMetric
+  emailMovements: EmailMovement[]
+  edi845: Edi845LoadStats
+  unloadedContracts: UnloadedContractRecord[]
+  comparison: EdiVsSapComparisonRow[]
+  exceptions: Edi845ExceptionLine[]
+  quietRules: QuietRule[]
+  /** Undefined until the agent has written the first expiry counts (migration 0010 + agent update). */
+  expiry?: ExpirySummary
+  weekly: PeriodHighlight
+  ytd: PeriodHighlight
+}
+
+/* ------------------------------------------------------------------ */
+/* Raw fact rows (what the Vortex / TracePlus agents write)            */
+/* ------------------------------------------------------------------ */
+
+/** One row per day x manufacturer x 845 feed kind. */
+export interface Edi845DailyStat {
+  day: string // YYYY-MM-DD
+  manufacturer: string
+  gpo: string
+  kind: ComparisonKind
+  received: number
+  loaded: number
+  failed: number
+  pending: number
+  autoLoaded: number
+}
+
+/* ------------------------------------------------------------------ */
+/* Query center                                                        */
+/* ------------------------------------------------------------------ */
+
+export type QueryOperator = 'eq' | 'neq' | 'ilike' | 'gt' | 'gte' | 'lt' | 'lte' | 'is_null' | 'not_null'
+
+export interface QueryFilter {
+  column: string
+  operator: QueryOperator
+  value: string
+}
+
+export interface QueryRequest {
+  table: string
+  filters: QueryFilter[]
+  orderBy?: string
+  ascending: boolean
+  limit: number
+}
+
+export interface QueryResult {
+  columns: string[]
+  rows: Record<string, unknown>[]
+  rowCount: number
+  elapsedMs: number
+  mode: 'SUPABASE' | 'DEMO'
+}
+
+export interface ManagedUser {
+  id: string
+  email: string
+  fullName: string
+  role: AppRole
+  isActive: boolean
+  createdAt: string
+}
+
+export interface CreateUserInput {
+  email: string
+  fullName: string
+  role: AppRole
+  /** Omit to auto-generate a temporary password (returned once, never stored). */
+  password?: string
+  /** Defaults to true for admin-created accounts. */
+  isActive?: boolean
+}
+
+export interface CreatedUserResult {
+  user: ManagedUser
+  /** Present when the caller let the system generate the temporary password. */
+  temporaryPassword?: string
+}
