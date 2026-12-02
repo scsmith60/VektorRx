@@ -470,9 +470,19 @@ export function ExceptionWorkbench(p: Props) {
                             {l.fuzzyMatch && (
                               <Badge
                                 tone="amber"
-                                title={`Possible match: name matches SAP${l.fuzzySapName ? ` “${l.fuzzySapName}”` : ''} but HIN / DEA differs${l.fuzzyMatchReason ? ` (${l.fuzzyMatchReason})` : ''}`}
+                                title={`Possible match: ${
+                                  l.fuzzyMatchReason === 'NAME_AND_ADDRESS_MATCH'
+                                    ? 'name & street address match'
+                                    : l.fuzzyMatchReason === 'ADDRESS_MATCH'
+                                      ? 'street address matches'
+                                      : 'name matches'
+                                } SAP${l.fuzzySapName ? ` “${l.fuzzySapName}”` : ''} but HIN / DEA differs`}
                               >
-                                Possible match
+                                {l.fuzzyMatchReason === 'ADDRESS_MATCH'
+                                  ? 'Possible addr match'
+                                  : l.fuzzyMatchReason === 'NAME_AND_ADDRESS_MATCH'
+                                    ? 'Possible name + addr'
+                                    : 'Possible name match'}
                               </Badge>
                             )}
                           </div>
