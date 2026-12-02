@@ -68,11 +68,14 @@ export function evaluateSync(input: SyncHealthInput, now: number = Date.now()): 
   if (heartbeat.status.toUpperCase() === 'ERROR') {
     return { ...base, state: 'ERROR', message: heartbeat.message || 'The last refresh failed.' }
   }
+  const beatMs = new Date(heartbeat.lastSeen).getTime()
   const released = Boolean(
     schedule?.killRequestedAt &&
-      new Date(schedule.killRequestedAt).getTime() >= new Date(heartbeat.lastSeen).getTime(),
+      new Date(schedule.killRequestedAt).getTime() >= beatMs,
   )
-  if (!released && /^syncing/i.test(heartbeat.message ?? '')) {
+  // If a run finished (lastRunAt) at or after the last "Syncing…" beat, that beat is stale — don't stick on SYNCING.
+  const finishedAfterBeat = Boolean(lastSyncAt && new Date(lastSyncAt).getTime() >= beatMs - 5_000)
+  if (!released && !finishedAfterBeat && /^syncing/i.test(heartbeat.message ?? '')) {
     return { ...base, state: 'SYNCING', message: heartbeat.message }
   }
   if (pendingRequests > 0) {
