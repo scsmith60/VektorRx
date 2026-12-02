@@ -90,6 +90,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
       : prefs.tab
 
   const activeCounts = useMemo(() => {
+    if (snapshot?.exceptionCounts) return snapshot.exceptionCounts
     const ex = snapshot?.exceptions ?? []
     return {
       pricing: ex.filter((l) => l.category === 'PRICING_845' && !l.isQuieted).length,
@@ -302,6 +303,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
                 <KpiStrip snapshot={snapshot} activeCounts={activeCounts} onNavigate={(t) => updatePrefs({ tab: t })} onOpenEmails={() => setEmailsOpen(true)} />
                 <ExceptionWorkbench
                   exceptions={snapshot.exceptions}
+                  totalCounts={snapshot.exceptionCounts}
                   rules={snapshot.quietRules}
                   query={query}
                   showQuieted={prefs.showQuieted}

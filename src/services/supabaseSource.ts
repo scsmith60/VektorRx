@@ -260,8 +260,11 @@ export const supabaseSource: DataSource = {
   async load(since): Promise<RawData> {
     const sb = requireSupabase()
     const sinceIso = since.toISOString()
+    const today = isoDay(new Date())
     const yearStart = isoDay(new Date(new Date().getFullYear(), 0, 1))
-    const [emails, movements, stats, exceptions, unloaded, comparison, rules, sync] = await Promise.all([
+    // Never fetchAll on edi845_exceptions (600k+ rows): pull at most 1,000 HIGH/MEDIUM + 1,000 newest rows
+    // ordered by received_at desc (indexed), plus exact KPI counts via RPC (migration 0011).
+    const [emails, movements, stats, priorityRes, recentRes, countsRes, unloaded, comparison, rules, sync, expiryRes] = await Promise.all([
       fetchAll((a, b) => sb.from('email_items').select('*').gte('received_at', sinceIso).order('id').range(a, b)),
       fetchAll((a, b) => sb.from('email_movements').select('*').gte('moved_at', sinceIso).order('moved_at').range(a, b)),
       fetchAll((a, b) =>
@@ -274,25 +277,47 @@ export const supabaseSource: DataSource = {
           .order('kind')
           .range(a, b),
       ),
-      // resolved_at is stamped by the agent when a line disappears from the SAP recon (fixed / manually loaded).
-      // Expired contracts are never loaded, so never shown (the agent also clears any already-stored ones).
-      fetchAll((a, b) =>
-        sb.from('edi845_exceptions').select('*').is('resolved_at', null).gte('received_at', sinceIso).gte('expiration_date', isoDay(new Date())).order('id').range(a, b),
-      ),
+      sb
+        .from('edi845_exceptions')
+        .select('*')
+        .is('resolved_at', null)
+        .in('severity', ['HIGH', 'MEDIUM'])
+        .gte('received_at', sinceIso)
+        .gte('expiration_date', today)
+        .order('received_at', { ascending: false })
+        .limit(1000),
+      sb
+        .from('edi845_exceptions')
+        .select('*')
+        .is('resolved_at', null)
+        .gte('received_at', sinceIso)
+        .gte('expiration_date', today)
+        .order('received_at', { ascending: false })
+        .limit(1000),
+      sb.rpc('vektorrx_exception_counts', { p_since: sinceIso, p_today: today }),
       fetchAll((a, b) => sb.from('unloaded_contracts').select('*').gte('detected_at', sinceIso).order('contract_number').range(a, b)),
       fetchAll((a, b) => sb.from('edi_sap_comparison').select('*').gte('edi_received_at', sinceIso).order('id').range(a, b)),
       fetchAll((a, b) => sb.from('quiet_rules').select('*').order('created_at').range(a, b)),
       loadSync(),
+      sb.from('contract_expiry_summary').select('kind,bucket,contracts,lines,updated_at'),
     ])
-    // Optional: the table only exists after migration 0010. A missing table must never break the dashboard.
-    const expiryRes = await sb.from('contract_expiry_summary').select('kind,bucket,contracts,lines,updated_at')
+    // recentRes uses the existing received_at index; priorityRes/countsRes degrade gracefully before migration 0011.
+    fail(recentRes.error)
+    const byId = new Map<string, Row>()
+    for (const r of (priorityRes.error ? [] : (priorityRes.data ?? [])) as Row[]) byId.set(s(r.id), r)
+    for (const r of (recentRes.data ?? []) as Row[]) if (!byId.has(s(r.id))) byId.set(s(r.id), r)
+    const exc = [...byId.values()].map(mapException).sort((x, y) => y.receivedAt.localeCompare(x.receivedAt))
+    const rawCounts = !countsRes.error && countsRes.data && typeof countsRes.data === 'object' ? (countsRes.data as Row) : null
+    const exceptionCounts = rawCounts
+      ? { pricing: n(rawCounts.pricing), roster: n(rawCounts.roster), quieted: n(rawCounts.quieted) }
+      : undefined
     const expiry = expiryRes.error ? undefined : buildExpirySummary((expiryRes.data ?? []) as Row[])
-    const exc = exceptions.map(mapException).sort((x, y) => y.receivedAt.localeCompare(x.receivedAt))
     return {
       emails: emails.map(mapEmail),
       emailMovements: movements.map(mapMovement),
       dailyStats: stats.map(mapStat),
       exceptions: exc,
+      exceptionCounts,
       unloadedContracts: unloaded.map(mapUnloaded).sort((x, y) => y.detectedAt.localeCompare(x.detectedAt)),
       comparison: comparison.map(mapComparison).sort((x, y) => y.ediReceivedAt.localeCompare(x.ediReceivedAt)),
       quietRules: rules.map(mapRule).map((r) => ({ ...r, matchCount: exc.filter((l) => l.quietRuleId === r.id).length })),

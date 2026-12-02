@@ -16,6 +16,7 @@ const ROW_CAP = 400
 
 interface Props {
   exceptions: Edi845ExceptionLine[]
+  totalCounts?: { pricing: number; roster: number; quieted: number }
   rules: QuietRule[]
   query: string
   showQuieted: boolean
@@ -54,7 +55,7 @@ export function ExceptionWorkbench(p: Props) {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [focusId, setFocusId] = useState<string | null>(null)
   const [codeFilter, setCodeFilter] = useState<ExceptionCode | null>(null)
-  const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'received', dir: 'desc' })
+  const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'severity', dir: 'asc' })
   const [quietTargets, setQuietTargets] = useState<Edi845ExceptionLine[] | null>(null)
   const [ruleSeed, setRuleSeed] = useState<Partial<QuietRuleDraft> | null>(null)
   const [ruleToDelete, setRuleToDelete] = useState<QuietRule | null>(null)
@@ -65,13 +66,16 @@ export function ExceptionWorkbench(p: Props) {
 
   const searched = useMemo(() => exceptions.filter((l) => matchesQuery(exceptionHaystack(l), query)), [exceptions, query])
   const counts = useMemo(() => {
+    if (p.totalCounts) return p.totalCounts
     const all = exceptions
     return {
       pricing: all.filter((l) => l.category === 'PRICING_845' && !l.isQuieted).length,
       roster: all.filter((l) => l.category === 'ROSTERING_845' && !l.isQuieted).length,
       quieted: all.filter((l) => l.isQuieted).length,
     }
-  }, [exceptions])
+  }, [exceptions, p.totalCounts])
+  const totalOpen = counts.pricing + counts.roster + counts.quieted
+  const isCapped = totalOpen > exceptions.length
 
   const queueBase = useMemo(() => {
     if (view === 'QUIETED') return searched.filter((l) => l.isQuieted)
@@ -313,6 +317,11 @@ export function ExceptionWorkbench(p: Props) {
         {tabBtn('ROSTERING_845', 'Rostering 845 Exceptions', counts.roster, '2')}
         {tabBtn('QUIETED', 'Quieted Lines', counts.quieted, '3')}
         {tabBtn('RULES', 'Quiet Rules', rules.length, '4')}
+        {isCapped && (
+          <span className="ml-auto px-2 text-[11px] text-slate-500">
+            Loaded top {exceptions.length.toLocaleString()} of {totalOpen.toLocaleString()} (HIGH &amp; MEDIUM first) — use Query Center to search all
+          </span>
+        )}
       </div>
 
       {view === 'RULES' ? (

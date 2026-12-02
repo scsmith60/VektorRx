@@ -29,6 +29,7 @@ export interface RawData {
   exceptions: Edi845ExceptionLine[]
   unloadedContracts: UnloadedContractRecord[]
   comparison: EdiVsSapComparisonRow[]
+  exceptionCounts?: { pricing: number; roster: number; quieted: number }
   quietRules: QuietRule[]
   sync: SyncStatus
   expiry?: ExpirySummary

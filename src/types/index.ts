@@ -445,6 +445,8 @@ export interface DashboardSnapshot {
   unloadedContracts: UnloadedContractRecord[]
   comparison: EdiVsSapComparisonRow[]
   exceptions: Edi845ExceptionLine[]
+  /** Exact server-side counts when exceptions are capped for fast dashboard loads. */
+  exceptionCounts?: { pricing: number; roster: number; quieted: number }
   quietRules: QuietRule[]
   /** Undefined until the agent has written the first expiry counts (migration 0010 + agent update). */
   expiry?: ExpirySummary

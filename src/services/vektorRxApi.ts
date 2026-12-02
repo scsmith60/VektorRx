@@ -59,6 +59,7 @@ export async function fetchDashboardSnapshot(timeframe: Timeframe): Promise<Dash
     unloadedContracts: raw.unloadedContracts.filter((c) => new Date(c.detectedAt).getTime() >= sinceMs),
     comparison: raw.comparison.filter((c) => new Date(c.ediReceivedAt).getTime() >= sinceMs),
     exceptions,
+    exceptionCounts: raw.exceptionCounts,
     quietRules: raw.quietRules,
     expiry: raw.expiry,
     weekly: buildWeeklyHighlight(raw.dailyStats, now),
