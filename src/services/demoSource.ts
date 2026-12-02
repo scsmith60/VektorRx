@@ -250,7 +250,13 @@ function demoTableRows(table: string): Record<string, unknown>[] {
   const { lines, rules } = resolveExceptions(new Date())
   switch (table) {
     case 'edi845_exceptions':
-      return lines.map((l) => ({ ...snakeRow(l), fuzzy_match: l.fuzzyMatch ?? false, fuzzy_match_reason: l.fuzzyMatchReason ?? null, fuzzy_sap_name: l.fuzzySapName ?? null }))
+      return lines.map((l) => ({
+        ...snakeRow(l),
+        fuzzy_match: l.fuzzyMatch ?? false,
+        fuzzy_match_reason: l.fuzzyMatchReason ?? null,
+        fuzzy_sap_name: l.fuzzySapName ?? null,
+        sap_product_number: l.sapProductNumber ?? null,
+      }))
     case 'edi_sap_comparison':
       return ds.comparison.map(snakeRow)
     case 'unloaded_contracts':

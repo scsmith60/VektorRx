@@ -259,7 +259,7 @@ export function ExceptionWorkbench(p: Props) {
   const exportCsv = () =>
     downloadCsv(
       `vektorrx-845-${view.toLowerCase()}.csv`,
-      ['id', 'category', 'reasonCode', 'severity', 'contractNumber', 'manufacturer', 'gpo', 'ndc', 'itemDescription', 'ediPrice', 'sapPrice', 'uom', 'customerName', 'customerAccount', 'fuzzyMatch', 'fuzzyMatchReason', 'fuzzySapName', 'deaNumber', 'hin', 'effectiveDate', 'expirationDate', 'batchId', 'receivedAt', 'isQuieted', 'quietReason', 'quietedBy', 'quietedAt', 'quietExpiresAt'],
+      ['id', 'category', 'reasonCode', 'severity', 'contractNumber', 'manufacturer', 'gpo', 'ndc', 'itemDescription', 'sapProductNumber', 'ediPrice', 'sapPrice', 'uom', 'customerName', 'customerAccount', 'fuzzyMatch', 'fuzzyMatchReason', 'fuzzySapName', 'deaNumber', 'hin', 'effectiveDate', 'expirationDate', 'batchId', 'receivedAt', 'isQuieted', 'quietReason', 'quietedBy', 'quietedAt', 'quietExpiresAt'],
       visible as unknown as Record<string, unknown>[],
     )
 
@@ -505,7 +505,16 @@ export function ExceptionWorkbench(p: Props) {
                           <>
                             <td className="td">
                               <div className={cx('font-mono', l.reasonCode === 'INVALID_NDC' ? 'text-rose-300' : 'text-vx-300')}>{l.ndc || '(blank)'}</div>
-                              <div className="max-w-[220px] truncate text-[10.5px] text-slate-500">{l.itemDescription}</div>
+                              <div className="max-w-[220px] truncate text-[10.5px] text-slate-500">
+                                {l.sapProductNumber ? (
+                                  <>
+                                    SAP # <span className="font-mono text-slate-300">{l.sapProductNumber}</span>
+                                    {l.itemDescription ? <> · {l.itemDescription}</> : null}
+                                  </>
+                                ) : (
+                                  l.itemDescription
+                                )}
+                              </div>
                             </td>
                             <td className="td text-right font-mono">{fmtMoney(l.ediPrice)}</td>
                             <td className="td text-right font-mono text-slate-400">{fmtMoney(l.sapPrice)}</td>

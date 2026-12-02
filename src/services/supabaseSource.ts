@@ -111,6 +111,7 @@ const mapException = (r: Row): Edi845ExceptionLine => ({
   expirationDate: s(r.expiration_date).slice(0, 10),
   ndc: os(r.ndc),
   itemDescription: os(r.item_description),
+  sapProductNumber: os(r.sap_product_number),
   ediPrice: on(r.edi_price),
   sapPrice: on(r.sap_price),
   uom: os(r.uom),

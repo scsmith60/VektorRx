@@ -248,6 +248,8 @@ export interface Edi845ExceptionLine {
   // pricing context
   ndc?: string
   itemDescription?: string
+  /** SAP chargeback contract product number (when the contract row exists). */
+  sapProductNumber?: string
   ediPrice?: number
   sapPrice?: number
   uom?: string
