@@ -107,6 +107,9 @@ export const stageUnloadedContract = (contractNumber: string, action: StagingAct
 /** Ask the ingestion agent (Vortex) to pull fresh EDI 845 + SAP state now. */
 export const syncEdiToSap = (actor: AppUser): Promise<SyncStatus> => activeSource.sync(actor)
 
+/** Queue a one-off FULL pass (Jan 1 of last year). Admin-only. */
+export const requestFull = (actor: AppUser): Promise<SyncStatus> => activeSource.requestFull(actor)
+
 /** Kill the in-flight scan so the hung Fabric queries are discarded. Manager+. */
 export const releaseSync = (actor: AppUser): Promise<SyncStatus> => activeSource.releaseSync(actor)
 

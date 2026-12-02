@@ -415,6 +415,9 @@ export interface SyncSchedule {
   lastRunMessage?: string
   lastRescanAt?: string
   lastRescanMessage?: string
+  /** Set by "Run full now"; cleared by the agent after it runs the FULL pass (migration 0015). */
+  fullRequestedAt?: string
+  fullRequestedBy?: string
   /** False when the database has no rescan columns yet (migration 0005 not run) - the agent will not rescan. */
   rescanReady?: boolean
   updatedBy?: string

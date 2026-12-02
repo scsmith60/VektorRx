@@ -153,6 +153,12 @@ export const demoSource: DataSource = {
     return syncStatus()
   },
 
+  async requestFull() {
+    await sleep(1400)
+    demoStore.lastSync.set(new Date().toISOString())
+    return syncStatus()
+  },
+
   async releaseSync(actor) {
     await sleep(300)
     return { ...syncStatus(), state: 'DEMO' as const, message: `Released by ${actor.email}` }

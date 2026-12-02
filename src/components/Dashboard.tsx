@@ -11,6 +11,7 @@ import {
   deleteQuietRule,
   quietExceptionLines,
   releaseSync,
+  requestFull,
   setQuietRuleEnabled,
   stageUnloadedContract,
   syncEdiToSap,
@@ -231,6 +232,20 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
     }
   }, [user, notify, patch, refresh])
 
+  const handleRequestFull = useCallback(async () => {
+    setSyncing(true)
+    try {
+      const status = await requestFull(user)
+      notify('ok', 'FULL refresh requested (Jan 1 of last year) - the Vortex agent will run it shortly')
+      patch((s) => ({ ...s, sync: status }))
+      await refresh({ silent: true })
+    } catch (e) {
+      notify('error', e instanceof Error ? e.message : 'Full request failed')
+    } finally {
+      setSyncing(false)
+    }
+  }, [user, notify, patch, refresh])
+
   const tabs: { id: MainTab; label: string; badge?: number; show: boolean }[] = [
     { id: 'overview', label: 'Overview', show: true },
     { id: 'exceptions', label: '845 Exceptions', badge: activeCounts.pricing + activeCounts.roster, show: true },
@@ -328,6 +343,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
                 sync={snapshot.sync}
                 syncing={syncing}
                 onSyncNow={() => void handleSync()}
+                onRequestFull={() => void handleRequestFull()}
                 onRelease={() => void handleRelease()}
                 releasing={releasing}
               />

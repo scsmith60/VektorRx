@@ -12,12 +12,13 @@ interface Props {
   sync?: SyncStatus
   syncing: boolean
   onSyncNow: () => void
+  onRequestFull?: () => void
   onRelease?: () => void
   releasing?: boolean
   notify: (tone: 'ok' | 'error', text: string) => void
 }
 
-export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRelease, releasing, notify }: Props) {
+export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequestFull, onRelease, releasing, notify }: Props) {
   const [saved, setSaved] = useState<SyncSchedule | null>(null)
   const [draft, setDraft] = useState<SyncSchedule | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -86,9 +87,16 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRele
         title="Sync schedule"
         subtitle="How often the Vortex agent on the VPN laptop refreshes EDI 845 lines and the SAP exception list. It reads this on every poll — no restart needed."
         actions={
-          <button className="btn" onClick={onSyncNow} disabled={!canEdit || syncing} title={canEdit ? 'Ask the agent to refresh right now' : 'Admins only'}>
-            <RefreshCw size={13} className={syncing ? 'animate-spin' : ''} /> {syncing ? 'Requesting…' : 'Run now'}
-          </button>
+          <div className="flex items-center gap-2">
+            {onRequestFull && (
+              <button className="btn" onClick={onRequestFull} disabled={!canEdit || syncing} title={canEdit ? 'Queue a one-off FULL pass (Jan 1 of last year) — heavy, only on a Pro-tier DB' : 'Admins only'}>
+                <RefreshCw size={13} /> Run full now
+              </button>
+            )}
+            <button className="btn" onClick={onSyncNow} disabled={!canEdit || syncing} title={canEdit ? 'Ask the agent to refresh right now' : 'Admins only'}>
+              <RefreshCw size={13} className={syncing ? 'animate-spin' : ''} /> {syncing ? 'Requesting…' : 'Run now'}
+            </button>
+          </div>
         }
       />
 

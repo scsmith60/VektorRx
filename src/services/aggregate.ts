@@ -235,11 +235,17 @@ export function buildWeeklyHighlight(stats: Edi845DailyStat[], now: Date): Perio
   const weekRows = stats.filter((r) => r.day >= isoDay(weekStart))
   const prevStart = addDays(weekStart, -7)
   const prevRows = stats.filter((r) => r.day >= isoDay(prevStart) && r.day < isoDay(weekStart))
+  const prevPrevStart = addDays(prevStart, -7)
+  const prevPrevRows = stats.filter((r) => r.day >= isoDay(prevPrevStart) && r.day < isoDay(prevStart))
   const cur = sumStats(weekRows)
-  const prev = sumStats(prevRows)
-  const curRate = cur.received ? cur.failed / cur.received : 0
-  const prevRate = prev.received ? prev.failed / prev.received : 0
-  const reduction = reductionPct(prevRate, curRate)
+  // Like-for-like trend: compare the last FULL Mon-Sun week vs the prior full week.
+  // The current week (Mon-Today) is partial and is never used for the % demo.
+  const completeCur = sumStats(prevRows)
+  const completePrev = sumStats(prevPrevRows)
+  const completeCurRate = completeCur.received ? completeCur.failed / completeCur.received : 0
+  const completePrevRate = completePrev.received ? completePrev.failed / completePrev.received : 0
+  const reduction = reductionPct(completePrevRate, completeCurRate)
+  const basis = 'last full week vs prior week'
   const mfrs = topManufacturers(weekRows)
   const autoLoadRate = cur.loaded ? cur.autoLoaded / cur.loaded : 0
   const peak = series.length ? series.reduce((a, b) => (b.loaded > a.loaded ? b : a)) : undefined
@@ -256,9 +262,9 @@ export function buildWeeklyHighlight(stats: Edi845DailyStat[], now: Date): Perio
     peakLabel: peak?.label ?? '-',
     peakLoaded: peak?.loaded ?? 0,
     exceptionReductionPct: reduction,
-    exceptionReductionBasis: 'vs. last week',
+    exceptionReductionBasis: basis,
     topManufacturers: mfrs.slice(0, 8),
-    callouts: buildCallouts(series, mfrs, autoLoadRate, reduction, 'vs. last week', 'daily'),
+    callouts: buildCallouts(series, mfrs, autoLoadRate, reduction, basis, 'daily'),
   }
 }
 
@@ -277,10 +283,16 @@ export function buildYtdHighlight(stats: Edi845DailyStat[], now: Date): PeriodHi
   }
   const ytdRows = stats.filter((r) => r.day >= isoDay(yearStart))
   const cur = sumStats(ytdRows)
-  const first = series.find((p) => p.received > 0)
-  const last = [...series].reverse().find((p) => p.received > 0)
+  // Like-for-like trend: compare only COMPLETE calendar months.
+  // The current month is partial (e.g. Dec 1-2) and must never be compared to a full month
+  // — that was the "77% better (because it is only 2 days in)" bug. We compare first complete
+  // month vs last complete month, both full 28-31 days.
+  const completeSeries = now.getMonth() > 0 ? series.slice(0, -1) : []
+  const activeComplete = completeSeries.filter((p) => p.received > 0)
+  const first = activeComplete[0]
+  const last = activeComplete[activeComplete.length - 1]
   const reduction = first && last && first !== last ? reductionPct(first.exceptionRate, last.exceptionRate) : 0
-  const basis = first ? `since ${first.label}` : 'YTD'
+  const basis = first && last && first !== last ? `${first.label} → ${last.label} (full months)` : 'YTD'
   const mfrs = topManufacturers(ytdRows)
   const autoLoadRate = cur.loaded ? cur.autoLoaded / cur.loaded : 0
   const peak = series.length ? series.reduce((a, b) => (b.loaded > a.loaded ? b : a)) : undefined

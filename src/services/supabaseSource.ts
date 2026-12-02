@@ -214,6 +214,8 @@ const mapSchedule = (r: Row): SyncSchedule => ({
   lastRunMessage: os(r.last_run_message),
   lastRescanAt: oiso(r.last_rescan_at),
   lastRescanMessage: os(r.last_rescan_message),
+  fullRequestedAt: oiso(r.full_requested_at),
+  fullRequestedBy: os(r.full_requested_by),
   rescanReady: r.rescan_enabled !== undefined,
   updatedBy: os(r.updated_by),
   updatedAt: oiso(r.updated_at),
@@ -418,6 +420,21 @@ export const supabaseSource: DataSource = {
     const sb = requireSupabase()
     // The Vortex agent polls sync_requests, pulls fresh 845 / SAP state, writes facts, then marks the request DONE.
     const { error } = await sb.from('sync_requests').insert({ requested_by: actor.email, status: 'REQUESTED' })
+    fail(error)
+    return loadSync()
+  },
+
+  async requestFull(actor) {
+    const sb = requireSupabase()
+    const now = new Date().toISOString()
+    // The Vortex agent polls full_requested_at and runs a FULL pass once, then clears the flag (0015).
+    const { error } = await sb
+      .from('agent_schedule')
+      .update({ full_requested_at: now, full_requested_by: actor.email })
+      .eq('id', 1)
+    if (error && /full_requested/.test(error.message)) {
+      throw new Error('Run full now needs migration 0015_full_manual.sql. Run it in the Supabase SQL Editor.')
+    }
     fail(error)
     return loadSync()
   },

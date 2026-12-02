@@ -16,11 +16,12 @@ interface AdminPanelProps {
   sync?: SyncStatus
   syncing: boolean
   onSyncNow: () => void
+  onRequestFull?: () => void
   onRelease?: () => void
   releasing?: boolean
 }
 
-export function AdminPanel({ currentUserId, actor, notify, sync, syncing, onSyncNow, onRelease, releasing }: AdminPanelProps) {
+export function AdminPanel({ currentUserId, actor, notify, sync, syncing, onSyncNow, onRequestFull, onRelease, releasing }: AdminPanelProps) {
   const [users, setUsers] = useState<ManagedUser[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [savingId, setSavingId] = useState<string | null>(null)
@@ -56,7 +57,7 @@ export function AdminPanel({ currentUserId, actor, notify, sync, syncing, onSync
 
   return (
     <div className="space-y-4">
-    <SchedulePanel actor={actor} canEdit sync={sync} syncing={syncing} onSyncNow={onSyncNow} onRelease={onRelease} releasing={releasing} notify={notify} />
+    <SchedulePanel actor={actor} canEdit sync={sync} syncing={syncing} onSyncNow={onSyncNow} onRequestFull={onRequestFull} onRelease={onRelease} releasing={releasing} notify={notify} />
     <section className="panel overflow-hidden">
       <SectionHeader
         title="User access"
