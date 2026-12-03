@@ -145,6 +145,8 @@ const mapUnloaded = (r: Row): UnloadedContractRecord => ({
   stagingStatus: s(r.staging_status) as StagingStatus,
   stagedBy: os(r.staged_by),
   stagedAt: oiso(r.staged_at),
+  ignoreReason: os(r.ignore_reason),
+  ignoredLineCount: on(r.ignored_line_count),
   suggestedAction: s(r.suggested_action),
 })
 
@@ -410,9 +412,24 @@ export const supabaseSource: DataSource = {
     fail(error)
   },
 
-  async stage(contractNumber, action: StagingAction) {
-    const status: StagingStatus = action === 'STAGE_FOR_LOAD' ? 'STAGED' : action === 'HOLD' ? 'ON_HOLD' : 'INFO_REQUESTED'
-    const { error } = await requireSupabase().from('unloaded_contracts').update({ staging_status: status }).eq('contract_number', contractNumber)
+  async stage(contractNumber, action: StagingAction, _actor, reason?: string) {
+    const status: StagingStatus =
+      action === 'STAGE_FOR_LOAD'
+        ? 'STAGED'
+        : action === 'HOLD'
+          ? 'ON_HOLD'
+          : action === 'REQUEST_INFO'
+            ? 'INFO_REQUESTED'
+            : action === 'IGNORE'
+              ? 'IGNORED'
+              : 'NOT_STAGED'
+    const patch: Record<string, unknown> = { staging_status: status }
+    if (action === 'IGNORE') patch.ignore_reason = reason?.trim() ?? ''
+    else patch.ignore_reason = null
+    const { error } = await requireSupabase().from('unloaded_contracts').update(patch).eq('contract_number', contractNumber)
+    if (error && /ignore_reason|IGNORED/i.test(error.message)) {
+      throw new Error('Ignoring contracts needs migration 0016_contract_ignore.sql. Run it in the Supabase SQL Editor.')
+    }
     fail(error)
   },
 

@@ -191,10 +191,19 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
   )
 
   const handleStage = useCallback(
-    async (contractNumber: string, action: StagingAction) => {
+    async (contractNumber: string, action: StagingAction, reason?: string) => {
       try {
-        await stageUnloadedContract(contractNumber, action, user)
-        const label = action === 'STAGE_FOR_LOAD' ? 'staged for load' : action === 'HOLD' ? 'put on hold' : 'marked info-requested'
+        await stageUnloadedContract(contractNumber, action, user, reason)
+        const label =
+          action === 'STAGE_FOR_LOAD'
+            ? 'staged for load'
+            : action === 'HOLD'
+              ? 'put on hold'
+              : action === 'REQUEST_INFO'
+                ? 'marked info-requested'
+                : action === 'IGNORE'
+                  ? `ignored (${reason?.trim() || 'no reason'})`
+                  : 'reactivated'
         notify('ok', `${contractNumber} ${label}`)
         await refresh({ silent: true })
       } catch (e) {
@@ -250,7 +259,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
     { id: 'overview', label: 'Overview', show: true },
     { id: 'exceptions', label: '845 Exceptions', badge: activeCounts.pricing + activeCounts.roster, show: true },
     { id: 'reconciliation', label: '845 vs SAP', show: true },
-    { id: 'contracts', label: 'Contracts Not Loaded', badge: snapshot?.unloadedContracts.length, show: true },
+    { id: 'contracts', label: 'Contracts Not Loaded', badge: snapshot?.unloadedContracts.filter((c) => c.stagingStatus !== 'IGNORED').length, show: true },
     { id: 'highlights', label: 'Weekly & YTD Highlights', show: true },
     { id: 'query', label: 'Query Center', show: permissions.canQuery },
     { id: 'admin', label: 'Admin', show: permissions.canAdmin },
@@ -310,7 +319,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
                 <KpiStrip snapshot={snapshot} activeCounts={activeCounts} onNavigate={(t) => updatePrefs({ tab: t })} onOpenEmails={() => setEmailsOpen(true)} />
                 <ExpiringTile expiry={snapshot.expiry} />
                 <HighlightsPanel weekly={snapshot.weekly} ytd={snapshot.ytd} compact />
-                <UnloadedContracts contracts={snapshot.unloadedContracts} query={query} canStage={permissions.canStage} onStage={(c, a) => void handleStage(c, a)} />
+                <UnloadedContracts contracts={snapshot.unloadedContracts} query={query} canStage={permissions.canStage} onStage={(c, a, r) => void handleStage(c, a, r)} />
               </>
             )}
             {tab === 'exceptions' && (
@@ -332,7 +341,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
               </>
             )}
             {tab === 'reconciliation' && <ReconciliationView rows={snapshot.comparison} query={query} />}
-            {tab === 'contracts' && <UnloadedContracts contracts={snapshot.unloadedContracts} query={query} canStage={permissions.canStage} onStage={(c, a) => void handleStage(c, a)} />}
+            {tab === 'contracts' && <UnloadedContracts contracts={snapshot.unloadedContracts} query={query} canStage={permissions.canStage} onStage={(c, a, r) => void handleStage(c, a, r)} />}
             {tab === 'highlights' && <HighlightsPanel weekly={snapshot.weekly} ytd={snapshot.ytd} />}
             {tab === 'query' && permissions.canQuery && <QueryCenter mode={snapshot.mode} />}
             {tab === 'admin' && permissions.canAdmin && (

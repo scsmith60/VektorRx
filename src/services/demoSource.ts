@@ -77,7 +77,7 @@ export const demoSource: DataSource = {
       exceptions: lines,
       unloadedContracts: ds.unloadedContracts.map((c) => {
         const s = staging[c.contractNumber]
-        return s ? { ...c, stagingStatus: s.status, stagedBy: s.by, stagedAt: s.at } : c
+        return s ? { ...c, stagingStatus: s.status, stagedBy: s.by, stagedAt: s.at, ignoreReason: s.ignoreReason, ignoredLineCount: s.ignoredLineCount } : c
       }),
       comparison: ds.comparison,
       quietRules: rules,
@@ -140,10 +140,26 @@ export const demoSource: DataSource = {
     demoStore.quietOverrides.set(o)
   },
 
-  async stage(contractNumber, action: StagingAction, actor) {
-    const status: StagingStatus = action === 'STAGE_FOR_LOAD' ? 'STAGED' : action === 'HOLD' ? 'ON_HOLD' : 'INFO_REQUESTED'
+  async stage(contractNumber, action: StagingAction, actor, reason?: string) {
+    const status: StagingStatus =
+      action === 'STAGE_FOR_LOAD'
+        ? 'STAGED'
+        : action === 'HOLD'
+          ? 'ON_HOLD'
+          : action === 'REQUEST_INFO'
+            ? 'INFO_REQUESTED'
+            : action === 'IGNORE'
+              ? 'IGNORED'
+              : 'NOT_STAGED'
     const s = demoStore.staging.get()
-    s[contractNumber] = { status, by: actor.fullName, at: new Date().toISOString() }
+    const existing = getMockDataset().unloadedContracts.find((c) => c.contractNumber === contractNumber)
+    s[contractNumber] = {
+      status,
+      by: actor.fullName,
+      at: new Date().toISOString(),
+      ignoreReason: action === 'IGNORE' ? reason?.trim() : undefined,
+      ignoredLineCount: action === 'IGNORE' ? existing?.lineCount : undefined,
+    }
     demoStore.staging.set(s)
   },
 

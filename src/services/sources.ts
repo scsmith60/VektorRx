@@ -47,7 +47,7 @@ export interface DataSource {
   createRule(draft: QuietRuleDraft, actor: AppUser): Promise<{ rule: QuietRule; matched: number }>
   setRuleEnabled(id: string, enabled: boolean): Promise<void>
   deleteRule(id: string): Promise<void>
-  stage(contractNumber: string, action: StagingAction, actor: AppUser): Promise<void>
+  stage(contractNumber: string, action: StagingAction, actor: AppUser, reason?: string): Promise<void>
   sync(actor: AppUser): Promise<SyncStatus>
   /** Kill a hung sync / scheduled scan so the agent discards it. Manager+. */
   releaseSync(actor: AppUser): Promise<SyncStatus>

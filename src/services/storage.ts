@@ -58,8 +58,8 @@ export const demoStore = {
     set: (v: QuietRule[]) => write('demo.rules', v),
   },
   staging: {
-    get: () => read<Record<string, { status: StagingStatus; by: string; at: string }>>('demo.staging', {}),
-    set: (v: Record<string, { status: StagingStatus; by: string; at: string }>) => write('demo.staging', v),
+    get: () => read<Record<string, { status: StagingStatus; by: string; at: string; ignoreReason?: string; ignoredLineCount?: number }>>('demo.staging', {}),
+    set: (v: Record<string, { status: StagingStatus; by: string; at: string; ignoreReason?: string; ignoredLineCount?: number }>) => write('demo.staging', v),
   },
   lastSync: {
     get: () => read<string | null>('demo.lastSync', null),
