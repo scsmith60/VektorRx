@@ -243,7 +243,7 @@ export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor:
               </label>
               <label className="space-y-1">
                 <span className="flex items-center justify-between">
-                  <span className="panel-title">NDC</span>
+                  <span className="panel-title">NDC <span className="text-slate-500">(AND)</span></span>
                   {countTerms(liveNdc) > 1 && <Badge tone="cyan">{countTerms(liveNdc)} values</Badge>}
                 </span>
                 <input
@@ -251,19 +251,26 @@ export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor:
                   value={liveNdc}
                   onChange={(e) => setLiveNdc(e.target.value)}
                   placeholder="e.g. 12345-678-90, 12345-678-91"
-                  title="Paste one or more NDCs (11-digit or dashed) separated by commas or spaces — matches any of them (OR)."
+                  title="NDC narrows results (AND): only lines with one of these NDCs are kept — comma-separated NDCs OR inside (this NDC or that NDC)."
                 />
               </label>
               <label className="space-y-1">
-                <span className="panel-title">Manufacturer</span>
-                <input className="input" value={liveManufacturer} onChange={(e) => setLiveManufacturer(e.target.value)} placeholder="e.g. Genentech" />
+                <span className="panel-title">Manufacturer <span className="text-slate-500">(AND)</span></span>
+                <input
+                  className="input"
+                  value={liveManufacturer}
+                  onChange={(e) => setLiveManufacturer(e.target.value)}
+                  placeholder="e.g. Genentech"
+                  title="Manufacturer narrows results (AND): only lines from this maker are kept, while the other boxes still OR together."
+                />
               </label>
             </div>
 
             <p className="text-[11px] text-slate-500">
-              Tip: <span className="text-slate-300">All fields use OR</span> — a line is returned if <span className="text-slate-300">any</span> filled field matches
+              Tip: <span className="text-slate-300">Name / HIN-DEA / Contract / Address use OR</span> — a line is returned if <span className="text-slate-300">any</span> of those matches
               (e.g. Name <span className="font-mono text-slate-400">Local Infusion</span> <span className="text-slate-300">OR</span> HIN/DEA <span className="font-mono text-slate-400">K8NM45AF1</span>).
-              <span className="text-slate-300"> Contract #, HIN/DEA, and NDC</span> each accept multiple values separated by commas
+              <span className="text-slate-300"> NDC and Manufacturer are AND</span> — they narrow the results; comma-separated NDCs OR inside (this NDC or that NDC).
+              <span className="text-slate-300"> Contract # and HIN/DEA</span> each accept multiple values separated by commas
               (e.g. <span className="font-mono text-slate-400">HFL6RT700, MW095198</span>) — any of them counts.
               When a Name/Address hit returns but the code is not the searched license, the row is tagged <span className="font-mono text-slate-200">≠ license</span> below SAP.
             </p>

@@ -243,14 +243,14 @@ export const demoSource: DataSource = {
         const hayParty = `${l.hin ?? ''} ${l.deaNumber ?? ''}`.toLowerCase()
         const hayCustomer = (l.customerName ?? '').toLowerCase()
         const hayMfr = l.manufacturer.toLowerCase()
-        // OR across fields: any filled field that hits satisfies the row.
+        // (Name OR HIN/DEA OR Contract OR Address) AND (NDC1 OR NDC2) AND Manufacturer
         const hits: boolean[] = []
         if (contracts.length) hits.push(contracts.some((t) => hayContract.includes(t)))
-        if (ndcs.length) hits.push(ndcs.some((t) => hayNdc.includes(t)))
         if (partyCodes.length) hits.push(partyCodes.some((t) => hayParty.includes(t)))
         if (customerTerms) hits.push(hayCustomer.includes(customerTerms))
         if (addressTerm) hits.push(hayCustomer.includes(addressTerm))
-        if (manufacturerTerm) hits.push(hayMfr.includes(manufacturerTerm))
+        if (ndcs.length && !ndcs.some((t) => hayNdc.includes(t))) return false
+        if (manufacturerTerm && !hayMfr.includes(manufacturerTerm)) return false
         return hits.length ? hits.some(Boolean) : true
       })
       .slice(0, params.limit)
