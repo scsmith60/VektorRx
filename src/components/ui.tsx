@@ -59,16 +59,16 @@ export function Modal({
     }
   }, [onClose])
   return (
-    <div className="anim-fade-in fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 pt-[8vh] backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className={cx('panel anim-rise w-full shadow-2xl shadow-black/60', wide ? 'max-w-3xl' : 'max-w-lg')}>
-        <div className="flex items-center justify-between border-b border-obsidian-600 px-4 py-3">
+    <div className="anim-fade-in fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/55 p-4 backdrop-blur-xl" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className={cx('anim-rise w-full rounded-xl border border-white/15 bg-obsidian-900/70 shadow-2xl shadow-black/60 backdrop-blur-2xl', wide ? 'max-w-3xl' : 'max-w-lg')}>
+        <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
           <h2 className="text-sm font-semibold text-slate-100">{title}</h2>
           <button className="btn btn-ghost !p-1" onClick={onClose} aria-label="Close">
             <X size={14} />
           </button>
         </div>
-        <div className="p-4">{children}</div>
-        {footer && <div className="flex items-center justify-end gap-2 border-t border-obsidian-600 px-4 py-3">{footer}</div>}
+        <div className="max-h-[80vh] overflow-y-auto p-4">{children}</div>
+        {footer && <div className="flex items-center justify-end gap-2 border-t border-white/10 px-4 py-3">{footer}</div>}
       </div>
     </div>
   )
