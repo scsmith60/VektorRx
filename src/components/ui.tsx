@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { cx, type Toast, type Tone } from './uiUtils'
 
@@ -58,9 +59,9 @@ export function Modal({
       prev?.focus?.()
     }
   }, [onClose])
-  return (
+  return createPortal(
     <div className="anim-fade-in fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/55 p-4 backdrop-blur-xl" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className={cx('anim-rise w-full rounded-xl border border-white/15 bg-obsidian-900/70 shadow-2xl shadow-black/60 backdrop-blur-2xl', wide ? 'max-w-3xl' : 'max-w-lg')}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className={cx('anim-rise w-full rounded-xl border border-white/15 bg-obsidian-900/75 shadow-2xl shadow-black/60 backdrop-blur-2xl', wide ? 'max-w-3xl' : 'max-w-lg')}>
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
           <h2 className="text-sm font-semibold text-slate-100">{title}</h2>
           <button className="btn btn-ghost !p-1" onClick={onClose} aria-label="Close">
@@ -70,7 +71,8 @@ export function Modal({
         <div className="max-h-[80vh] overflow-y-auto p-4">{children}</div>
         {footer && <div className="flex items-center justify-end gap-2 border-t border-white/10 px-4 py-3">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
