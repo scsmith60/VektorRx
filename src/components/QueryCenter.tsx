@@ -171,6 +171,7 @@ export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor:
     'expirationDate',
     'sourceFile',
     'matchedOn',
+    'missedOn',
     'partyMatch',
   ]
 
@@ -360,6 +361,15 @@ export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor:
                               {r.partyMatch === 'DIFFERENT' && (
                                 <div>
                                   <Badge tone="amber" title="Returned because name/address/contract matched, but ELIGIBLEPARTYCODE does not equal the searched HIN/DEA (≠)">≠ license</Badge>
+                                </div>
+                              )}
+                              {!!r.missedOn?.length && (
+                                <div className="flex flex-wrap gap-1">
+                                  {r.missedOn.map((f) => (
+                                    <Badge key={f} tone="slate" title={`Searched ${f} but this row's ${f.toLowerCase()} does not match (≠) — row was returned via another field (OR).`}>
+                                      ≠ {f.toLowerCase()}
+                                    </Badge>
+                                  ))}
                                 </div>
                               )}
                               {!!r.matchedOn?.length && (

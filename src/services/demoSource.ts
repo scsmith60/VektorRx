@@ -288,6 +288,16 @@ export const demoSource: DataSource = {
           if (manufacturerTerm && l.manufacturer.toLowerCase().includes(manufacturerTerm)) m.push('Mfr')
           return m
         })(),
+        missedOn: (() => {
+          const code = l.hin ?? l.deaNumber ?? null
+          const m: string[] = []
+          if (contracts.length && !contracts.some((t) => l.contractNumber.toLowerCase().includes(t))) m.push('Contract')
+          if (customerTerms && !(l.customerName ?? '').toLowerCase().includes(customerTerms)) m.push('Name')
+          if (ndcs.length && !ndcs.some((t) => (l.ndc ?? '').replaceAll('-', '').toLowerCase().includes(t))) m.push('NDC')
+          if (manufacturerTerm && !l.manufacturer.toLowerCase().includes(manufacturerTerm)) m.push('Mfr')
+          void code
+          return m
+        })(),
         partyMatch: (() => {
           const code = l.hin ?? l.deaNumber ?? null
           if (demoPartyExact(code)) return 'EXACT' as const

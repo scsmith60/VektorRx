@@ -542,6 +542,8 @@ export interface EdiLookupRow {
   sourceFile: string | null
   /** Which search fields this row matched (OR mode): 'Contract' | 'Code =' | 'Code ~' | 'Name' | 'Address' | 'NDC' | 'Mfr'. */
   matchedOn?: string[]
+  /** Fields that were searched but did NOT match this row (e.g. ['Name'] when code matched via OR but name ≠ searched name). Code misses are covered by partyMatch. */
+  missedOn?: string[]
   /** EXACT = ELIGIBLEPARTYCODE equals a searched HIN/DEA; FUZZY = contains it; DIFFERENT = returned via other field but code ≠ searched license. */
   partyMatch?: 'EXACT' | 'FUZZY' | 'DIFFERENT' | 'NONE'
 }
