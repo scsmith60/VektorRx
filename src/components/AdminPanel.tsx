@@ -128,6 +128,7 @@ export function AdminPanel({ currentUserId, actor, notify, sync, syncing, onSync
           actor={actor}
           onClose={() => setShowCreate(false)}
           onCreated={(res) => {
+            setShowCreate(false)
             setCreated(res)
             notify('ok', `Created ${res.user.email} (${ROLE_LABELS[res.user.role]})`)
             void load()
