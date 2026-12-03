@@ -227,16 +227,29 @@ export const demoSource: DataSource = {
 
   async liveEdiLookup(params: EdiLookupParams): Promise<EdiLookupResult> {
     await sleep(300)
-    const term = [params.contract, params.ndc, params.partyCode, params.customerName, params.address, params.manufacturer]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase()
+    const parse = (v?: string) => (v ?? '').split(/[\s,;|]+/).map((s) => s.trim()).filter(Boolean).map((s) => s.toLowerCase())
+    const contracts = parse(params.contract)
+    const ndcs = parse(params.ndc).map((n) => n.replaceAll('-', ''))
+    const partyCodes = parse(params.partyCode)
+    const customerTerms = (params.customerName ?? '').trim().toLowerCase() || null
+    const addressTerm = (params.address ?? '').trim().toLowerCase() || null
+    const manufacturerTerm = (params.manufacturer ?? '').trim().toLowerCase() || null
     const lines = resolveExceptions(new Date()).lines
       .filter((l) => {
         if (params.kind === 'PRICING' && l.category !== 'PRICING_845') return false
         if (params.kind === 'ROSTER' && l.category !== 'ROSTERING_845') return false
-        if (!term) return true
-        return `${l.contractNumber} ${l.ndc ?? ''} ${l.hin ?? ''} ${l.deaNumber ?? ''} ${l.customerName ?? ''} ${l.manufacturer}`.toLowerCase().includes(term)
+        const hayContract = l.contractNumber.toLowerCase()
+        const hayNdc = (l.ndc ?? '').replaceAll('-', '').toLowerCase()
+        const hayParty = `${l.hin ?? ''} ${l.deaNumber ?? ''}`.toLowerCase()
+        const hayCustomer = (l.customerName ?? '').toLowerCase()
+        const hayMfr = l.manufacturer.toLowerCase()
+        if (contracts.length && !contracts.some((t) => hayContract.includes(t))) return false
+        if (ndcs.length && !ndcs.some((t) => hayNdc.includes(t))) return false
+        if (partyCodes.length && !partyCodes.some((t) => hayParty.includes(t))) return false
+        if (customerTerms && !hayCustomer.includes(customerTerms)) return false
+        if (addressTerm && !hayCustomer.includes(addressTerm)) return false
+        if (manufacturerTerm && !hayMfr.includes(manufacturerTerm)) return false
+        return true
       })
       .slice(0, params.limit)
     return {

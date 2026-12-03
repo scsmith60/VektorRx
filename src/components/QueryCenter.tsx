@@ -60,6 +60,11 @@ function renderCell(v: unknown): string {
   return String(v)
 }
 
+/** Count comma / whitespace-separated terms for identifier fields (Contract #, HIN/DEA, NDC). Mirrors agent-side parseTerms. */
+function countTerms(v: string): number {
+  return v.split(/[\s,;|]+/).map((s) => s.trim()).filter(Boolean).length
+}
+
 export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor: AppUser }) {
   const [pane, setPane] = useState<'tables' | 'live'>('live')
   const [table, setTable] = useState<QueryTable>('edi845_exceptions')
@@ -197,8 +202,17 @@ export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor:
           <form onSubmit={(e) => void runLive(e)} className="space-y-3 border-b border-obsidian-700/70 p-4">
             <div className="grid gap-3 md:grid-cols-3 lg:grid-cols-6">
               <label className="space-y-1">
-                <span className="panel-title">Contract #</span>
-                <input className="input font-mono" value={liveContract} onChange={(e) => setLiveContract(e.target.value)} placeholder="e.g. WH11035" />
+                <span className="flex items-center justify-between">
+                  <span className="panel-title">Contract #</span>
+                  {countTerms(liveContract) > 1 && <Badge tone="cyan">{countTerms(liveContract)} values</Badge>}
+                </span>
+                <input
+                  className="input font-mono"
+                  value={liveContract}
+                  onChange={(e) => setLiveContract(e.target.value)}
+                  placeholder="e.g. WH11035, WH11036"
+                  title="Paste one or more contract numbers separated by commas or spaces — matches any of them (OR)."
+                />
               </label>
               <label className="space-y-1">
                 <span className="panel-title">Customer name</span>
@@ -209,18 +223,45 @@ export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor:
                 <input className="input" value={liveAddress} onChange={(e) => setLiveAddress(e.target.value)} placeholder="e.g. 100 Main, 60601" />
               </label>
               <label className="space-y-1">
-                <span className="panel-title">HIN / DEA</span>
-                <input className="input font-mono" value={livePartyCode} onChange={(e) => setLivePartyCode(e.target.value)} placeholder="e.g. AB1234567" />
+                <span className="flex items-center justify-between">
+                  <span className="panel-title">HIN / DEA</span>
+                  {countTerms(livePartyCode) > 1 && <Badge tone="cyan">{countTerms(livePartyCode)} values</Badge>}
+                </span>
+                <input
+                  className="input font-mono"
+                  value={livePartyCode}
+                  onChange={(e) => setLivePartyCode(e.target.value)}
+                  placeholder="e.g. HFL6RT700, MW095198"
+                  title="Paste one or more HIN/DEA numbers separated by commas, spaces, or newlines — matches any of them (OR)."
+                />
+                {countTerms(livePartyCode) > 1 && (
+                  <span className="block text-[10.5px] text-slate-500">Searching for any of {countTerms(livePartyCode)} HIN/DEA values.</span>
+                )}
               </label>
               <label className="space-y-1">
-                <span className="panel-title">NDC</span>
-                <input className="input font-mono" value={liveNdc} onChange={(e) => setLiveNdc(e.target.value)} placeholder="11-digit or dashed" />
+                <span className="flex items-center justify-between">
+                  <span className="panel-title">NDC</span>
+                  {countTerms(liveNdc) > 1 && <Badge tone="cyan">{countTerms(liveNdc)} values</Badge>}
+                </span>
+                <input
+                  className="input font-mono"
+                  value={liveNdc}
+                  onChange={(e) => setLiveNdc(e.target.value)}
+                  placeholder="e.g. 12345-678-90, 12345-678-91"
+                  title="Paste one or more NDCs (11-digit or dashed) separated by commas or spaces — matches any of them (OR)."
+                />
               </label>
               <label className="space-y-1">
                 <span className="panel-title">Manufacturer</span>
                 <input className="input" value={liveManufacturer} onChange={(e) => setLiveManufacturer(e.target.value)} placeholder="e.g. Genentech" />
               </label>
             </div>
+
+            <p className="text-[11px] text-slate-500">
+              Tip: <span className="text-slate-300">Contract #, HIN/DEA, and NDC</span> each accept multiple values separated by commas
+              (e.g. <span className="font-mono text-slate-400">HFL6RT700, MW095198</span>) — we'll match <span className="text-slate-300">any</span> of them.
+              Different fields still combine with <span className="text-slate-300">AND</span>.
+            </p>
 
             <div className="flex flex-wrap items-end gap-3">
               <label className="space-y-1">
