@@ -206,7 +206,7 @@ export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor:
             <div className="grid gap-3 md:grid-cols-3 lg:grid-cols-6">
               <label className="space-y-1">
                 <span className="flex items-center justify-between">
-                  <span className="panel-title">Contract #</span>
+                  <span className="panel-title">Contract # <span className="text-slate-500">(AND)</span></span>
                   {countTerms(liveContract) > 1 && <Badge tone="cyan">{countTerms(liveContract)} values</Badge>}
                 </span>
                 <input
@@ -214,7 +214,7 @@ export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor:
                   value={liveContract}
                   onChange={(e) => setLiveContract(e.target.value)}
                   placeholder="e.g. WH11035, WH11036"
-                  title="Paste one or more contract numbers separated by commas or spaces — matches any of them (OR)."
+                  title="Contract # narrows results (AND): only lines on one of these contracts are kept — comma-separated values OR inside (this contract or that contract)."
                 />
               </label>
               <label className="space-y-1">
@@ -267,10 +267,11 @@ export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor:
             </div>
 
             <p className="text-[11px] text-slate-500">
-              Tip: <span className="text-slate-300">Name / HIN-DEA / Contract / Address use OR</span> — a line is returned if <span className="text-slate-300">any</span> of those matches
+              Tip: <span className="text-slate-300">Name / HIN-DEA / Address use OR</span> — a line is returned if <span className="text-slate-300">any</span> of those matches
               (e.g. Name <span className="font-mono text-slate-400">Local Infusion</span> <span className="text-slate-300">OR</span> HIN/DEA <span className="font-mono text-slate-400">K8NM45AF1</span>).
-              <span className="text-slate-300"> NDC and Manufacturer are AND</span> — they narrow the results; comma-separated NDCs OR inside (this NDC or that NDC).
-              <span className="text-slate-300"> Contract # and HIN/DEA</span> each accept multiple values separated by commas
+              <span className="text-slate-300"> Contract #, NDC, and Manufacturer are AND</span> — they narrow the results; comma-separated values OR inside
+              (this <span className="text-slate-300">contract / NDC</span> or that <span className="text-slate-300">contract / NDC</span>).
+              <span className="text-slate-300"> HIN/DEA</span> also accepts multiple values separated by commas
               (e.g. <span className="font-mono text-slate-400">HFL6RT700, MW095198</span>) — any of them counts.
               When a Name/Address hit returns but the code is not the searched license, the row is tagged <span className="font-mono text-slate-200">≠ license</span> below SAP.
             </p>

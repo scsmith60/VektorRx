@@ -243,12 +243,12 @@ export const demoSource: DataSource = {
         const hayParty = `${l.hin ?? ''} ${l.deaNumber ?? ''}`.toLowerCase()
         const hayCustomer = (l.customerName ?? '').toLowerCase()
         const hayMfr = l.manufacturer.toLowerCase()
-        // (Name OR HIN/DEA OR Contract OR Address) AND (NDC1 OR NDC2) AND Manufacturer
+        // (Name OR HIN/DEA OR Address) AND (Contract1 OR Contract2) AND (NDC1 OR NDC2) AND Manufacturer
         const hits: boolean[] = []
-        if (contracts.length) hits.push(contracts.some((t) => hayContract.includes(t)))
         if (partyCodes.length) hits.push(partyCodes.some((t) => hayParty.includes(t)))
         if (customerTerms) hits.push(hayCustomer.includes(customerTerms))
         if (addressTerm) hits.push(hayCustomer.includes(addressTerm))
+        if (contracts.length && !contracts.some((t) => hayContract.includes(t))) return false
         if (ndcs.length && !ndcs.some((t) => hayNdc.includes(t))) return false
         if (manufacturerTerm && !hayMfr.includes(manufacturerTerm)) return false
         return hits.length ? hits.some(Boolean) : true
