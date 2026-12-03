@@ -7,6 +7,8 @@ import type {
   CreateUserInput,
   CreatedUserResult,
   Edi845ExceptionLine,
+  EdiLookupParams,
+  EdiLookupResult,
   ManagedUser,
   QueryFilter,
   QueryRequest,
@@ -83,6 +85,16 @@ export const demoSource: DataSource = {
       quietRules: rules,
       sync: syncStatus(),
       expiry: {
+        contracts: [
+          { days: 30, contracts: 4, lines: 4 },
+          { days: 60, contracts: 11, lines: 11 },
+          { days: 90, contracts: 19, lines: 19 },
+        ],
+        tradeOrgs: [
+          { days: 30, contracts: 3, lines: 8 },
+          { days: 60, contracts: 9, lines: 22 },
+          { days: 90, contracts: 15, lines: 39 },
+        ],
         pricing: [
           { days: 30, contracts: 6, lines: 214 },
           { days: 60, contracts: 14, lines: 531 },
@@ -210,6 +222,47 @@ export const demoSource: DataSource = {
       rowCount: out.length,
       elapsedMs: Math.round(performance.now() - t0),
       mode: 'DEMO',
+    }
+  },
+
+  async liveEdiLookup(params: EdiLookupParams): Promise<EdiLookupResult> {
+    await sleep(300)
+    const term = [params.contract, params.ndc, params.partyCode, params.customerName, params.address, params.manufacturer]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+    const lines = resolveExceptions(new Date()).lines
+      .filter((l) => {
+        if (params.kind === 'PRICING' && l.category !== 'PRICING_845') return false
+        if (params.kind === 'ROSTER' && l.category !== 'ROSTERING_845') return false
+        if (!term) return true
+        return `${l.contractNumber} ${l.ndc ?? ''} ${l.hin ?? ''} ${l.deaNumber ?? ''} ${l.customerName ?? ''} ${l.manufacturer}`.toLowerCase().includes(term)
+      })
+      .slice(0, params.limit)
+    return {
+      rows: lines.map((l) => ({
+        kind: l.category === 'PRICING_845' ? 'PRICING' : 'ROSTER',
+        createdAt: l.receivedAt,
+        contractNumber: l.contractNumber,
+        manufacturer: l.manufacturer,
+        gpo: l.gpo,
+        effectiveDate: l.effectiveDate,
+        expirationDate: l.expirationDate,
+        ndc: l.ndc ?? null,
+        productDescription: l.itemDescription ?? null,
+        ediPrice: l.ediPrice ?? null,
+        sapPrice: l.sapPrice ?? null,
+        partyCode: l.hin ?? l.deaNumber ?? null,
+        partyCodeType: l.hin ? '21' : l.deaNumber ? '11' : null,
+        partyName: l.customerName ?? null,
+        address: null,
+        sapCustomerName: l.customerName ?? null,
+        sapCustomerAccount: l.customerAccount ?? null,
+        sapEligible: 'NO',
+        sourceFile: l.batchId,
+      })),
+      rowCount: lines.length,
+      elapsedMs: 300,
     }
   },
 

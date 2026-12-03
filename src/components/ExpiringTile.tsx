@@ -11,7 +11,19 @@ const TONE: Record<ExpiryWindow['days'], { box: string; num: string; label: stri
   90: { box: 'border-obsidian-600 bg-obsidian-850', num: 'text-slate-100', label: 'text-slate-500' },
 }
 
-function Group({ title, hint, windows }: { title: string; hint: string; windows: ExpiryWindow[] }) {
+function Group({
+  title,
+  hint,
+  windows,
+  unit = 'lines',
+  showContracts = true,
+}: {
+  title: string
+  hint: string
+  windows: ExpiryWindow[]
+  unit?: string
+  showContracts?: boolean
+}) {
   return (
     <div className="space-y-1.5">
       <div className="flex items-baseline justify-between">
@@ -22,9 +34,15 @@ function Group({ title, hint, windows }: { title: string; hint: string; windows:
         {windows.map((w) => (
           <div key={w.days} className={cx('rounded border px-2 py-1.5', TONE[w.days].box)} title={`Ending within the next ${w.days} days (includes the shorter windows)`}>
             <div className={cx('text-[10px] font-semibold uppercase tracking-wide', TONE[w.days].label)}>{w.days} days</div>
-            <div className={cx('font-mono text-lg font-semibold leading-tight', TONE[w.days].num)}>{fmtInt(w.lines)}</div>
+            <div className={cx('font-mono text-lg font-semibold leading-tight', TONE[w.days].num)}>{fmtInt(showContracts ? w.lines : w.contracts)}</div>
             <div className="text-[10.5px] text-slate-500">
-              lines · <span className="font-mono text-slate-300">{fmtInt(w.contracts)}</span> contract{w.contracts === 1 ? '' : 's'}
+              {showContracts ? (
+                <>
+                  {unit} · <span className="font-mono text-slate-300">{fmtInt(w.contracts)}</span> contract{w.contracts === 1 ? '' : 's'}
+                </>
+              ) : (
+                <>unique {unit}</>
+              )}
             </div>
           </div>
         ))}
@@ -33,7 +51,7 @@ function Group({ title, hint, windows }: { title: string; hint: string; windows:
   )
 }
 
-/** Overview tile: SAP / Vistex chargeback agreements about to expire, for price lines and roster lines. */
+/** Overview tile: SAP / Vistex chargeback agreements about to expire (unique contracts, 7xxxxx trade orgs, price lines, roster lines). */
 export function ExpiringTile({ expiry }: { expiry?: ExpirySummary }) {
   return (
     <section className="panel flex flex-col gap-3 p-3.5">
@@ -52,6 +70,8 @@ export function ExpiringTile({ expiry }: { expiry?: ExpirySummary }) {
       </div>
       {expiry ? (
         <div className="grid gap-4 lg:grid-cols-2">
+          {expiry.contracts && <Group title="Unique contracts" hint="physical ControlNumber end date" windows={expiry.contracts} unit="contracts" showContracts={false} />}
+          {expiry.tradeOrgs && <Group title="Trade orgs (7xxxxx)" hint="7xxxxx customer accounts" windows={expiry.tradeOrgs} unit="trade orgs" />}
           <Group title="Price lines" hint="contract x product" windows={expiry.pricing} />
           <Group title="Roster lines" hint="contract x customer" windows={expiry.roster} />
         </div>

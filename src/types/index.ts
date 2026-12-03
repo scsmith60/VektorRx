@@ -433,10 +433,12 @@ export interface ExpiryWindow {
   lines: number
 }
 
-/** Overview "Expiring" tile: contract x product lines (pricing) and contract x customer lines (roster). */
+/** Overview "Expiring" tile: unique contracts, 7xxxxx trade orgs, price lines, and roster lines. */
 export interface ExpirySummary {
   pricing: ExpiryWindow[]
   roster: ExpiryWindow[]
+  contracts?: ExpiryWindow[]
+  tradeOrgs?: ExpiryWindow[]
   /** When the agent last counted them. */
   updatedAt?: string
 }
@@ -504,6 +506,46 @@ export interface QueryResult {
   rowCount: number
   elapsedMs: number
   mode: 'SUPABASE' | 'DEMO'
+}
+
+export interface EdiLookupParams {
+  kind: 'ALL' | 'PRICING' | 'ROSTER'
+  contract?: string
+  ndc?: string
+  partyCode?: string
+  customerName?: string
+  address?: string
+  manufacturer?: string
+  sinceDays: number
+  limit: number
+}
+
+export interface EdiLookupRow {
+  kind: 'PRICING' | 'ROSTER'
+  createdAt: string
+  contractNumber: string
+  manufacturer: string
+  gpo: string
+  effectiveDate: string
+  expirationDate: string
+  ndc: string | null
+  productDescription: string | null
+  ediPrice: number | null
+  sapPrice: number | null
+  partyCode: string | null
+  partyCodeType: string | null
+  partyName: string | null
+  address: string | null
+  sapCustomerName: string | null
+  sapCustomerAccount: string | null
+  sapEligible: 'YES' | 'NO'
+  sourceFile: string | null
+}
+
+export interface EdiLookupResult {
+  rows: EdiLookupRow[]
+  rowCount: number
+  elapsedMs: number
 }
 
 export interface ManagedUser {

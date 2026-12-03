@@ -5,6 +5,8 @@ import type {
   CreatedUserResult,
   Edi845DailyStat,
   Edi845ExceptionLine,
+  EdiLookupParams,
+  EdiLookupResult,
   EdiVsSapComparisonRow,
   EmailItem,
   EmailMovement,
@@ -58,6 +60,8 @@ export interface DataSource {
   /** Manager+. The agent picks the change up on its next poll. */
   saveSchedule(schedule: SyncSchedule, actor: AppUser): Promise<SyncSchedule>
   query(req: QueryRequest): Promise<QueryResult>
+  /** Live search across ALL EDI 845 lines (including clean/loaded) via the VPN agent (migration 0017). */
+  liveEdiLookup(params: EdiLookupParams, actor: AppUser): Promise<EdiLookupResult>
   listUsers(): Promise<ManagedUser[]>
   updateUserAccess(id: string, patch: { role?: AppRole; isActive?: boolean }): Promise<void>
   /** Admin-only. In Supabase mode this runs server-side via the create-user Edge Function. */

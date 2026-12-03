@@ -343,7 +343,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
             {tab === 'reconciliation' && <ReconciliationView rows={snapshot.comparison} query={query} />}
             {tab === 'contracts' && <UnloadedContracts contracts={snapshot.unloadedContracts} query={query} canStage={permissions.canStage} onStage={(c, a, r) => void handleStage(c, a, r)} />}
             {tab === 'highlights' && <HighlightsPanel weekly={snapshot.weekly} ytd={snapshot.ytd} />}
-            {tab === 'query' && permissions.canQuery && <QueryCenter mode={snapshot.mode} />}
+            {tab === 'query' && permissions.canQuery && <QueryCenter mode={snapshot.mode} actor={user} />}
             {tab === 'admin' && permissions.canAdmin && (
               <AdminPanel
                 currentUserId={user.id}

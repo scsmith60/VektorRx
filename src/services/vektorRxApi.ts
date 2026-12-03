@@ -13,6 +13,8 @@ import type {
   AppUser,
   CreateUserInput,
   DashboardSnapshot,
+  EdiLookupParams,
+  EdiLookupResult,
   ManagedUser,
   QueryRequest,
   QueryResult,
@@ -125,6 +127,8 @@ export async function saveSyncSchedule(schedule: SyncSchedule, actor: AppUser): 
 }
 
 export const runQuery = (req: QueryRequest): Promise<QueryResult> => activeSource.query(req)
+export const runLiveEdiLookup = (params: EdiLookupParams, actor: AppUser): Promise<EdiLookupResult> =>
+  activeSource.liveEdiLookup(params, actor)
 export const listManagedUsers = (): Promise<ManagedUser[]> => activeSource.listUsers()
 export const updateUserAccess = (id: string, patch: { role?: AppRole; isActive?: boolean }) =>
   activeSource.updateUserAccess(id, patch)

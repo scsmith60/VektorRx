@@ -10,6 +10,9 @@ import type {
   CreatedUserResult,
   Edi845DailyStat,
   Edi845ExceptionLine,
+  EdiLookupParams,
+  EdiLookupResult,
+  EdiLookupRow,
   EdiVsSapComparisonRow,
   EmailItem,
   EmailMovement,
@@ -570,6 +573,46 @@ export const supabaseSource: DataSource = {
       elapsedMs: Math.round(performance.now() - t0),
       mode: 'SUPABASE',
     }
+  },
+
+  async liveEdiLookup(params: EdiLookupParams, actor): Promise<EdiLookupResult> {
+    const sb = requireSupabase()
+    const t0 = performance.now()
+    const { data: inserted, error: insErr } = await sb
+      .from('edi_lookup_requests')
+      .insert({ requested_by: actor.email, params, status: 'REQUESTED' })
+      .select('id')
+      .single()
+    if (insErr && /edi_lookup_requests|does not exist|schema cache/i.test(insErr.message)) {
+      throw new Error('Live EDI 845 lookup needs migration 0017_live_edi_lookup.sql. Run it in the Supabase SQL Editor.')
+    }
+    fail(insErr)
+    const id = s((inserted as Row).id)
+    const deadline = Date.now() + 90_000
+    let lastStatus = 'REQUESTED'
+    while (Date.now() < deadline) {
+      await new Promise((r) => window.setTimeout(r, 1500))
+      const { data, error } = await sb
+        .from('edi_lookup_requests')
+        .select('status,row_count,results,error')
+        .eq('id', id)
+        .single()
+      fail(error)
+      const row = data as Row
+      lastStatus = s(row.status)
+      if (lastStatus === 'DONE') {
+        const rows = (Array.isArray(row.results) ? row.results : []) as EdiLookupRow[]
+        return { rows, rowCount: rows.length, elapsedMs: Math.round(performance.now() - t0) }
+      }
+      if (lastStatus === 'FAILED') {
+        throw new Error(s(row.error) || 'Live EDI 845 lookup failed on the VPN agent')
+      }
+    }
+    throw new Error(
+      lastStatus === 'REQUESTED'
+        ? 'Timed out waiting for the VPN agent to pick up the lookup (is agent.bat running on the VPN laptop?)'
+        : 'Timed out waiting for Fabric to finish the lookup — try narrowing the search or date window',
+    )
   },
 
   async listUsers(): Promise<ManagedUser[]> {
