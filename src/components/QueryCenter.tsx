@@ -65,6 +65,14 @@ function countTerms(v: string): number {
   return v.split(/[\s,;|]+/).map((s) => s.trim()).filter(Boolean).length
 }
 
+/** True when the line's to-date (expirationDate, YYYY-MM-DD) is before today — contract no longer active. */
+function isExpiredRow(r: { expirationDate?: string | null }): boolean {
+  const exp = (r.expirationDate ?? '').slice(0, 10)
+  if (!exp) return false
+  const today = new Date().toISOString().slice(0, 10)
+  return exp < today
+}
+
 export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor: AppUser }) {
   const [pane, setPane] = useState<'tables' | 'live'>('live')
   const [table, setTable] = useState<QueryTable>('edi845_exceptions')
@@ -89,6 +97,7 @@ export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor:
   const [liveRunning, setLiveRunning] = useState(false)
   const [liveError, setLiveError] = useState<string | null>(null)
   const [liveResult, setLiveResult] = useState<EdiLookupResult | null>(null)
+  const [hideExpired, setHideExpired] = useState(false)
 
   const columns = queryColumns(table)
 
@@ -327,12 +336,36 @@ export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor:
 
           {liveResult ? (
             <>
-              <div className="flex items-center gap-3 border-b border-obsidian-700/70 px-4 py-1.5 text-[11px] text-slate-500">
-                <Database size={12} /> {liveResult.rowCount} line{liveResult.rowCount === 1 ? '' : 's'} returned &middot; {(liveResult.elapsedMs / 1000).toFixed(1)}s
+              <div className="flex flex-wrap items-center gap-3 border-b border-obsidian-700/70 px-4 py-1.5 text-[11px] text-slate-500">
+                <span className="flex items-center gap-1.5">
+                  <Database size={12} /> {liveResult.rowCount} line{liveResult.rowCount === 1 ? '' : 's'} returned &middot; {(liveResult.elapsedMs / 1000).toFixed(1)}s
+                  {liveResult.rows.some(isExpiredRow) && (
+                    <>
+                      {' '}
+                      &middot; <span className="text-rose-300">{liveResult.rows.filter(isExpiredRow).length} expired (to-date &lt; today)</span>
+                    </>
+                  )}
+                  {hideExpired && (
+                    <>
+                      {' '}
+                      &middot; showing {liveResult.rows.filter((r) => !isExpiredRow(r)).length} active
+                    </>
+                  )}
+                </span>
+                <label className="ml-auto flex items-center gap-1.5 text-slate-300" title="Hide lines whose to-date (expiration) is before today — contract no longer active.">
+                  <input type="checkbox" className="accent-cyan-400" checked={hideExpired} onChange={(e) => setHideExpired(e.target.checked)} /> Hide expired
+                </label>
               </div>
               <div className="max-h-[54vh] overflow-auto">
-                {liveResult.rows.length === 0 ? (
-                  <EmptyState title="No matching EDI 845 lines" hint="Try broadening one of the filters or increasing the lookback window." />
+                {liveResult.rows.filter((r) => !hideExpired || !isExpiredRow(r)).length === 0 ? (
+                  <EmptyState
+                    title={liveResult.rows.length ? 'All returned lines are expired' : 'No matching EDI 845 lines'}
+                    hint={
+                      liveResult.rows.length
+                        ? 'Uncheck "Hide expired" to see history, or broaden the filters / lookback.'
+                        : 'Try broadening one of the filters or increasing the lookback window.'
+                    }
+                  />
                 ) : (
                   <table className="w-full border-collapse">
                     <thead>
@@ -348,14 +381,21 @@ export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor:
                       </tr>
                     </thead>
                     <tbody>
-                      {liveResult.rows.map((r, i) => (
-                        <tr key={i} className="hover:bg-obsidian-700/50">
+                      {liveResult.rows
+                        .filter((r) => !hideExpired || !isExpiredRow(r))
+                        .map((r, i) => (
+                        <tr key={i} className={`hover:bg-obsidian-700/50 ${isExpiredRow(r) ? 'opacity-55' : ''}`}>
                           <td className="td">
                             <Badge tone={r.kind === 'PRICING' ? 'cyan' : 'violet'}>{r.kind}</Badge>
                           </td>
                           <td className="td">
                             <div className="space-y-1">
                               <Badge tone={r.sapEligible === 'YES' ? 'emerald' : 'rose'}>{r.sapEligible === 'YES' ? 'On contract' : 'Not on contract'}</Badge>
+                              {isExpiredRow(r) && (
+                                <div>
+                                  <Badge tone="rose" title="To-date (expiration) is before today — contract no longer active.">Expired</Badge>
+                                </div>
+                              )}
                               {r.partyMatch === 'EXACT' && (
                                 <div>
                                   <Badge tone="emerald" title="ELIGIBLEPARTYCODE equals a searched HIN/DEA exactly (=)">= license</Badge>
