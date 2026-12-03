@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import { OctagonX, RefreshCw, Save } from 'lucide-react'
+import { AlertTriangle, OctagonX, RefreshCw, Save } from 'lucide-react'
 import type { AppUser, SyncSchedule, SyncStatus } from '../types'
 import { getSyncSchedule, saveSyncSchedule } from '../services/vektorRxApi'
 import { FREQUENCIES, LOOKBACK_OPTIONS, TIMEZONES, describeSchedule } from '../lib/schedule'
 import { formatDateTime, relativeTime } from '../lib/dates'
-import { Badge, EmptyState, SectionHeader } from './ui'
+import { Badge, EmptyState, Modal, SectionHeader } from './ui'
 
 interface Props {
   actor: AppUser
@@ -23,6 +23,12 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
   const [draft, setDraft] = useState<SyncSchedule | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  // Full refresh is high-risk (2-year scan, hundreds of thousands of writes, exhausts
+  // the Free-tier Disk IO Budget). Both entry points — the one-off "Run full now"
+  // button and enabling the scheduled full checkbox — require an explicit second
+  // confirmation so it can't be triggered by accident.
+  const [fullConfirm, setFullConfirm] = useState<'once' | 'scheduled' | null>(null)
+  const [fullAck, setFullAck] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -89,8 +95,13 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
         actions={
           <div className="flex items-center gap-2">
             {onRequestFull && (
-              <button className="btn" onClick={onRequestFull} disabled={!canEdit || syncing} title={canEdit ? 'Queue a one-off FULL pass (Jan 1 of last year) — heavy, only on a Pro-tier DB' : 'Admins only'}>
-                <RefreshCw size={13} /> Run full now
+              <button
+                className="btn !border-dashed !border-slate-600 !bg-slate-800/50 !text-slate-400 opacity-60 hover:!border-amber-500/60 hover:!text-amber-300"
+                onClick={() => { setFullConfirm('once'); setFullAck(false) }}
+                disabled={!canEdit || syncing}
+                title={canEdit ? 'HIGH-RISK: queues a one-off FULL pass (Jan 1 of last year). Requires confirmation - only on a Pro-tier DB with IO headroom' : 'Admins only'}
+              >
+                <AlertTriangle size={13} /> Run full now
               </button>
             )}
             <button className="btn" onClick={onSyncNow} disabled={!canEdit || syncing} title={canEdit ? 'Ask the agent to refresh right now' : 'Admins only'}>
@@ -152,11 +163,27 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
               </label>
             </div>
 
-            <div className="rounded-md border border-obsidian-600 bg-obsidian-850 p-3">
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
-                <input type="checkbox" className="accent-cyan-400" checked={draft.fullEnabled} onChange={(e) => set({ fullEnabled: e.target.checked })} />
-                <b>Full refresh</b> <span className="text-slate-500">(re-checks everything back to Jan 1 of last year, so this year vs last year stays accurate)</span>
+            <div className="rounded-md border border-dashed border-slate-700 bg-slate-900/30 p-3 opacity-90">
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400">
+                <input
+                  type="checkbox"
+                  className="accent-amber-500"
+                  checked={draft.fullEnabled}
+                  onChange={(e) => {
+                    if (e.target.checked && !draft.fullEnabled) {
+                      setFullConfirm('scheduled')
+                      setFullAck(false)
+                    } else {
+                      set({ fullEnabled: e.target.checked })
+                    }
+                  }}
+                />
+                <b className="text-slate-400">Full refresh</b> <Badge tone="amber">HIGH-RISK — OFF BY DEFAULT</Badge>
+                <span className="text-slate-500">(re-checks everything back to Jan 1 of last year)</span>
               </label>
+              <div className="mt-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[11px] leading-relaxed text-slate-400">
+                <b className="text-amber-300">Full re-checks are dangerous on the Free tier.</b> This scans ~2 years of EDI 845 lines (~8M+) and can rewrite hundreds of thousands of rows — enough to exhaust the Supabase Disk IO Budget and take the DB offline (522 timeouts). Keep this <b>off</b> and use <b>Run now</b> + the one-time backfill instead. Only enable on a Pro-tier DB with verified IO headroom. Enabling requires explicit confirmation.
+              </div>
               <div className="mt-3 grid gap-3 md:grid-cols-2">
                 <label className="block space-y-1">
                   <span className="panel-title">How often</span>
@@ -298,6 +325,54 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
           </p>
         </aside>
       </div>
+
+      {fullConfirm && (
+        <Modal
+          title="Full refresh is high-risk"
+          onClose={() => setFullConfirm(null)}
+          footer={
+            <>
+              <button className="btn" onClick={() => setFullConfirm(null)}>Cancel</button>
+              <button
+                className="btn btn-danger"
+                disabled={!fullAck || syncing}
+                onClick={() => {
+                  if (fullConfirm === 'once') {
+                    setFullConfirm(null)
+                    onRequestFull?.()
+                  } else if (fullConfirm === 'scheduled') {
+                    set({ fullEnabled: true })
+                    setFullConfirm(null)
+                    notify('ok', 'Scheduled full refresh enabled — save the schedule to apply it')
+                  }
+                }}
+              >
+                <AlertTriangle size={13} /> {fullConfirm === 'once' ? 'Queue full anyway' : 'Enable scheduled full'}
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-3 text-xs leading-relaxed">
+            <div className="rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-rose-200">
+              <b>This will trigger a full re-check back to Jan 1 of last year (~2 years, ~8M EDI 845 lines).</b> It can rewrite hundreds of thousands of rows in
+              hundreds of batches.
+            </div>
+            <p className="text-slate-300">
+              On the current Free-tier Supabase project (Disk IO Budget at ~5 MB/s baseline) this will most likely <b>exhaust the IO budget</b> and put the DB
+              into <b>Hot standby / not accepting connections</b> — the app shows <b>OFFLINE / ERROR</b> for minutes while WAL replays, and PostgREST returns
+              522 timeouts. The safe path is <b>Run now</b> (incremental, last 45/90 days) plus the one-time trickle backfill.
+            </p>
+            <p className="text-slate-400">
+              Only continue if you have upgraded to Pro, verified IO headroom in the Dashboard, and no agent run is in-flight. The agent will still skip already-known
+              rows by default — but the Fabric scan itself is expensive and the write volume is large even in skip mode.
+            </p>
+            <label className="flex cursor-pointer items-start gap-2 rounded-md border border-slate-700 bg-slate-900/50 px-3 py-2 text-xs text-slate-200">
+              <input type="checkbox" className="mt-0.5 accent-amber-500" checked={fullAck} onChange={(e) => setFullAck(e.target.checked)} />
+              <span>I understand this can take the database offline on the Free tier and I want to proceed anyway.</span>
+            </label>
+          </div>
+        </Modal>
+      )}
     </section>
   )
 }
