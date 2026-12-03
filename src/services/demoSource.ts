@@ -243,15 +243,19 @@ export const demoSource: DataSource = {
         const hayParty = `${l.hin ?? ''} ${l.deaNumber ?? ''}`.toLowerCase()
         const hayCustomer = (l.customerName ?? '').toLowerCase()
         const hayMfr = l.manufacturer.toLowerCase()
-        if (contracts.length && !contracts.some((t) => hayContract.includes(t))) return false
-        if (ndcs.length && !ndcs.some((t) => hayNdc.includes(t))) return false
-        if (partyCodes.length && !partyCodes.some((t) => hayParty.includes(t))) return false
-        if (customerTerms && !hayCustomer.includes(customerTerms)) return false
-        if (addressTerm && !hayCustomer.includes(addressTerm)) return false
-        if (manufacturerTerm && !hayMfr.includes(manufacturerTerm)) return false
-        return true
+        // OR across fields: any filled field that hits satisfies the row.
+        const hits: boolean[] = []
+        if (contracts.length) hits.push(contracts.some((t) => hayContract.includes(t)))
+        if (ndcs.length) hits.push(ndcs.some((t) => hayNdc.includes(t)))
+        if (partyCodes.length) hits.push(partyCodes.some((t) => hayParty.includes(t)))
+        if (customerTerms) hits.push(hayCustomer.includes(customerTerms))
+        if (addressTerm) hits.push(hayCustomer.includes(addressTerm))
+        if (manufacturerTerm) hits.push(hayMfr.includes(manufacturerTerm))
+        return hits.length ? hits.some(Boolean) : true
       })
       .slice(0, params.limit)
+    const demoPartyExact = (code: string | null) => !!code && partyCodes.some((t) => code.toLowerCase().trim() === t)
+    const demoPartyFuzzy = (code: string | null) => !!code && !demoPartyExact(code) && partyCodes.some((t) => code!.toLowerCase().includes(t))
     return {
       rows: lines.map((l) => ({
         kind: l.category === 'PRICING_845' ? 'PRICING' : 'ROSTER',
@@ -273,6 +277,23 @@ export const demoSource: DataSource = {
         sapCustomerAccount: l.customerAccount ?? null,
         sapEligible: 'NO',
         sourceFile: l.batchId,
+        matchedOn: (() => {
+          const code = l.hin ?? l.deaNumber ?? null
+          const m: string[] = []
+          if (contracts.some((t) => l.contractNumber.toLowerCase().includes(t))) m.push('Contract')
+          if (demoPartyExact(code)) m.push('Code =')
+          else if (demoPartyFuzzy(code)) m.push('Code ~')
+          if (customerTerms && (l.customerName ?? '').toLowerCase().includes(customerTerms)) m.push('Name')
+          if (ndcs.some((t) => (l.ndc ?? '').replaceAll('-', '').toLowerCase().includes(t))) m.push('NDC')
+          if (manufacturerTerm && l.manufacturer.toLowerCase().includes(manufacturerTerm)) m.push('Mfr')
+          return m
+        })(),
+        partyMatch: (() => {
+          const code = l.hin ?? l.deaNumber ?? null
+          if (demoPartyExact(code)) return 'EXACT' as const
+          if (demoPartyFuzzy(code)) return 'FUZZY' as const
+          return partyCodes.length ? ('DIFFERENT' as const) : ('NONE' as const)
+        })(),
       })),
       rowCount: lines.length,
       elapsedMs: 300,

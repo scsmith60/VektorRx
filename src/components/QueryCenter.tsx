@@ -170,6 +170,8 @@ export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor:
     'effectiveDate',
     'expirationDate',
     'sourceFile',
+    'matchedOn',
+    'partyMatch',
   ]
 
   return (
@@ -258,9 +260,11 @@ export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor:
             </div>
 
             <p className="text-[11px] text-slate-500">
-              Tip: <span className="text-slate-300">Contract #, HIN/DEA, and NDC</span> each accept multiple values separated by commas
-              (e.g. <span className="font-mono text-slate-400">HFL6RT700, MW095198</span>) — we'll match <span className="text-slate-300">any</span> of them.
-              Different fields still combine with <span className="text-slate-300">AND</span>.
+              Tip: <span className="text-slate-300">All fields use OR</span> — a line is returned if <span className="text-slate-300">any</span> filled field matches
+              (e.g. Name <span className="font-mono text-slate-400">Local Infusion</span> <span className="text-slate-300">OR</span> HIN/DEA <span className="font-mono text-slate-400">K8NM45AF1</span>).
+              <span className="text-slate-300"> Contract #, HIN/DEA, and NDC</span> each accept multiple values separated by commas
+              (e.g. <span className="font-mono text-slate-400">HFL6RT700, MW095198</span>) — any of them counts.
+              When a Name/Address hit returns but the code is not the searched license, the row is tagged <span className="font-mono text-slate-200">≠ license</span> below SAP.
             </p>
 
             <div className="flex flex-wrap items-end gap-3">
@@ -341,7 +345,29 @@ export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor:
                             <Badge tone={r.kind === 'PRICING' ? 'cyan' : 'violet'}>{r.kind}</Badge>
                           </td>
                           <td className="td">
-                            <Badge tone={r.sapEligible === 'YES' ? 'emerald' : 'rose'}>{r.sapEligible === 'YES' ? 'On contract' : 'Not on contract'}</Badge>
+                            <div className="space-y-1">
+                              <Badge tone={r.sapEligible === 'YES' ? 'emerald' : 'rose'}>{r.sapEligible === 'YES' ? 'On contract' : 'Not on contract'}</Badge>
+                              {r.partyMatch === 'EXACT' && (
+                                <div>
+                                  <Badge tone="emerald" title="ELIGIBLEPARTYCODE equals a searched HIN/DEA exactly (=)">= license</Badge>
+                                </div>
+                              )}
+                              {r.partyMatch === 'FUZZY' && (
+                                <div>
+                                  <Badge tone="cyan" title="HIN/DEA contains a searched value but is not an exact match (~)">~ fuzzy code</Badge>
+                                </div>
+                              )}
+                              {r.partyMatch === 'DIFFERENT' && (
+                                <div>
+                                  <Badge tone="amber" title="Returned because name/address/contract matched, but ELIGIBLEPARTYCODE does not equal the searched HIN/DEA (≠)">≠ license</Badge>
+                                </div>
+                              )}
+                              {!!r.matchedOn?.length && (
+                                <div className="text-[10px] leading-tight text-slate-500" title={`Matched: ${r.matchedOn.join(', ')}`}>
+                                  Matched: {r.matchedOn.join(' · ')}
+                                </div>
+                              )}
+                            </div>
                           </td>
                           <td className="td">
                             <div className="font-mono font-medium text-slate-100">{r.contractNumber}</div>

@@ -540,6 +540,10 @@ export interface EdiLookupRow {
   sapCustomerAccount: string | null
   sapEligible: 'YES' | 'NO'
   sourceFile: string | null
+  /** Which search fields this row matched (OR mode): 'Contract' | 'Code =' | 'Code ~' | 'Name' | 'Address' | 'NDC' | 'Mfr'. */
+  matchedOn?: string[]
+  /** EXACT = ELIGIBLEPARTYCODE equals a searched HIN/DEA; FUZZY = contains it; DIFFERENT = returned via other field but code ≠ searched license. */
+  partyMatch?: 'EXACT' | 'FUZZY' | 'DIFFERENT' | 'NONE'
 }
 
 export interface EdiLookupResult {
