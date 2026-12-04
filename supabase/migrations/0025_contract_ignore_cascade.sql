@@ -74,13 +74,16 @@ begin
          case when new.staging_status = 'STAGED' then null else v_reason end);
 
       -- Cascade: ignoring a contract atomically quiets its open price & roster exception lines.
+      -- Keep e.contract_number bare (no btrim) so Postgres uses edi845_exceptions_contract_idx
+      -- instead of scanning 600k+ rows.
       if new.staging_status = 'IGNORED' then
+        perform set_config('statement_timeout', '60000', true);
         update public.edi845_exceptions e
            set is_quieted   = true,
                quiet_reason = 'Contract ignored: ' || v_reason
-         where e.resolved_at is null
+         where e.contract_number = new.contract_number
+           and e.resolved_at is null
            and not e.is_quieted
-           and btrim(e.contract_number) = btrim(new.contract_number)
            and lower(btrim(e.manufacturer)) = lower(btrim(new.manufacturer));
       end if;
     else
@@ -103,7 +106,7 @@ update public.edi845_exceptions e
        quieted_at   = coalesce(u.staged_at, now())
   from public.unloaded_contracts u
  where u.staging_status = 'IGNORED'
+   and e.contract_number = u.contract_number
    and e.resolved_at is null
    and not e.is_quieted
-   and btrim(e.contract_number) = btrim(u.contract_number)
    and lower(btrim(e.manufacturer)) = lower(btrim(u.manufacturer));

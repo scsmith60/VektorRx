@@ -457,23 +457,8 @@ export const supabaseSource: DataSource = {
       throw new Error('Ignoring contracts needs migration 0016_contract_ignore.sql. Run it in the Supabase SQL Editor.')
     }
     fail(error)
-    // Cascade: ignoring a contract also quiets its OPEN price + roster exception lines (same
-    // manufacturer + contract — never another manufacturer's lines under the same number).
-    // The exceptions_guard trigger writes the QUIET audit row per line with the caller's email.
-    if (action === 'IGNORE') {
-      // Migration 0025 cascades this atomically in Postgres; keep a case-insensitive fallback here
-      // in case 0025 hasn't been run yet (it's a fast 0-row no-op once 0025 is installed).
-      const sb = requireSupabase()
-      let q = sb
-        .from('edi845_exceptions')
-        .update({ is_quieted: true, quiet_reason: `Contract ignored: ${trimmed}` })
-        .eq('contract_number', contractNumber.trim())
-        .is('resolved_at', null)
-        .eq('is_quieted', false)
-      if (manufacturer) q = q.ilike('manufacturer', manufacturer.trim())
-      const { error: updateError } = await q
-      if (updateError) fail(updateError)
-    }
+    // Cascade (contract IGNORE -> quiet open price & roster lines) runs atomically inside
+    // unloaded_contracts_guard() (migration 0025), so one round-trip handles both.
   },
 
   async listStagingAudit(contractNumber: string, manufacturer?: string) {
