@@ -618,21 +618,35 @@ export const supabaseSource: DataSource = {
   },
 
   async listExpiryDetails(kind: ExpiryKind, bucket: 30 | 60 | 90): Promise<ExpiryDetailRow[]> {
-    const { data, error } = await requireSupabase()
-      .from('contract_expiry_details')
-      .select('kind,bucket,contract_number,trade_org,trade_org_name,customer_account,customer_name,ndc,product_description,product_number,manufacturer,gpo_name,agreement_name,end_date')
-      .eq('kind', kind)
-      .eq('bucket', bucket)
-      .order('end_date', { ascending: true })
-      .limit(5000)
-    if (error) {
-      if (/contract_expiry_details|does not exist|schema cache/i.test(error.message)) {
-        throw new Error('Expiry drill-down needs migrations 0019 through 0022 (contract_expiry_details). Run any missing ones in the Supabase SQL Editor.')
+    // Supabase caps a single response at 1,000 rows, so page through until the band is fully loaded.
+    const PAGE = 1000
+    const MAX_ROWS = 20000
+    const all: Row[] = []
+    for (let from = 0; from < MAX_ROWS; from += PAGE) {
+      const { data, error } = await requireSupabase()
+        .from('contract_expiry_details')
+        .select('kind,bucket,contract_number,trade_org,trade_org_name,customer_account,customer_name,ndc,product_description,product_number,manufacturer,gpo_name,agreement_name,end_date')
+        .eq('kind', kind)
+        .eq('bucket', bucket)
+        .order('end_date', { ascending: true })
+        .order('contract_number', { ascending: true })
+        .order('trade_org', { ascending: true })
+        .order('customer_account', { ascending: true })
+        .order('ndc', { ascending: true })
+        .order('product_number', { ascending: true })
+        .range(from, from + PAGE - 1)
+      if (error) {
+        if (/contract_expiry_details|does not exist|schema cache/i.test(error.message)) {
+          throw new Error('Expiry drill-down needs migrations 0019 through 0022 (contract_expiry_details). Run any missing ones in the Supabase SQL Editor.')
+        }
+        fail(error)
+        return []
       }
-      fail(error)
-      return []
+      const batch = (data ?? []) as Row[]
+      all.push(...batch)
+      if (batch.length < PAGE) break
     }
-    return ((data ?? []) as Row[]).map((r) => ({
+    return all.map((r) => ({
       kind: kind as ExpiryKind,
       bucket,
       contractNumber: r.contract_number ? s(r.contract_number) : null,

@@ -32,6 +32,34 @@ const IGNORE_PRESETS = [
   'Do not load per manufacturer',
 ] as const
 
+type SortKey = 'contract' | 'mfr' | 'effective' | 'lines' | 'source' | 'sap' | 'detected' | 'staging' | 'action'
+
+const SAP_ORDER = { MISSING: 0, PARTIAL: 1 } as Record<string, number>
+
+function sortValue(c: UnloadedContractRecord, key: SortKey): string | number {
+  const date = (v: string | null | undefined) => (v ? Date.parse(v) || 0 : 0)
+  switch (key) {
+    case 'contract':
+      return c.contractNumber.toLowerCase()
+    case 'mfr':
+      return `${c.manufacturer ?? ''} ${c.gpo ?? ''}`.toLowerCase()
+    case 'effective':
+      return date(c.effectiveDate)
+    case 'lines':
+      return c.lineCount
+    case 'source':
+      return SOURCE_LABEL[c.source].toLowerCase()
+    case 'sap':
+      return SAP_ORDER[c.sapStatus] ?? 2
+    case 'detected':
+      return date(c.detectedAt)
+    case 'staging':
+      return STATUS_LABEL[c.stagingStatus].toLowerCase()
+    case 'action':
+      return (c.suggestedAction ?? '').toLowerCase()
+  }
+}
+
 interface Props {
   contracts: UnloadedContractRecord[]
   query: string
@@ -47,7 +75,36 @@ export function UnloadedContracts({ contracts, query, canStage, onStage }: Props
   const matched = useMemo(() => contracts.filter((c) => matchesQuery(contractHaystack(c), query)), [contracts, query])
   const activeRows = useMemo(() => matched.filter((c) => c.stagingStatus !== 'IGNORED'), [matched])
   const ignoredRows = useMemo(() => matched.filter((c) => c.stagingStatus === 'IGNORED'), [matched])
-  const rows = showIgnored ? ignoredRows : activeRows
+  const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' } | null>(null)
+  const baseRows = showIgnored ? ignoredRows : activeRows
+  const rows = useMemo(() => {
+    if (!sort) return baseRows
+    const m = sort.dir === 'asc' ? 1 : -1
+    return [...baseRows].sort((a, b) => {
+      const x = sortValue(a, sort.key)
+      const y = sortValue(b, sort.key)
+      const r = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })
+      return r * m || a.contractNumber.localeCompare(b.contractNumber, undefined, { numeric: true })
+    })
+  }, [baseRows, sort])
+  const toggleSort = (key: SortKey) =>
+    setSort((s) => (s?.key === key ? (s.dir === 'asc' ? { key, dir: 'desc' } : null) : { key, dir: 'asc' }))
+  const SortTh = ({ k, label, className }: { k: SortKey; label: string; className?: string }) => {
+    const active = sort?.key === k
+    return (
+      <th className={`th ${className ?? ''}`}>
+        <button
+          type="button"
+          onClick={() => toggleSort(k)}
+          className={`inline-flex items-center gap-1 font-semibold uppercase tracking-wide hover:text-vx-300 ${className?.includes('text-right') ? 'flex-row-reverse' : ''}`}
+          title={`Sort by ${label}`}
+        >
+          {label}
+          <span className="text-[9px] text-vx-400">{active ? (sort?.dir === 'asc' ? '▲' : '▼') : '↕'}</span>
+        </button>
+      </th>
+    )
+  }
   const changedIgnoredCount = useMemo(
     () => ignoredRows.filter((c) => c.ignoredLineCount !== undefined && c.lineCount > c.ignoredLineCount).length,
     [ignoredRows],
@@ -109,15 +166,15 @@ export function UnloadedContracts({ contracts, query, canStage, onStage }: Props
           <table className="w-full border-collapse">
             <thead>
               <tr>
-                <th className="th">Contract #</th>
-                <th className="th">Manufacturer / GPO</th>
-                <th className="th">Effective</th>
-                <th className="th text-right">Lines</th>
-                <th className="th">Source</th>
-                <th className="th">SAP status</th>
-                <th className="th">Detected</th>
-                <th className="th">Staging</th>
-                <th className="th">Staging action</th>
+                <SortTh k="contract" label="Contract #" />
+                <SortTh k="mfr" label="Manufacturer / GPO" />
+                <SortTh k="effective" label="Effective" />
+                <SortTh k="lines" label="Lines" className="text-right" />
+                <SortTh k="source" label="Source" />
+                <SortTh k="sap" label="SAP status" />
+                <SortTh k="detected" label="Detected" />
+                <SortTh k="staging" label="Staging" />
+                <SortTh k="action" label="Staging action" />
               </tr>
             </thead>
             <tbody>
