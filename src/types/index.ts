@@ -125,7 +125,7 @@ export interface Edi845LoadStats {
 export type ContractSource = 'EDI_845' | 'EMAIL' | 'PORTAL'
 export type SapPostingStatus = 'MISSING' | 'UNPOSTED' | 'PARTIAL'
 export type StagingStatus = 'NOT_STAGED' | 'STAGED' | 'ON_HOLD' | 'INFO_REQUESTED' | 'IGNORED'
-export type StagingAction = 'STAGE_FOR_LOAD' | 'HOLD' | 'REQUEST_INFO' | 'IGNORE' | 'REACTIVATE'
+export type StagingAction = 'STAGE_FOR_LOAD' | 'UNSTAGE' | 'HOLD' | 'REQUEST_INFO' | 'IGNORE' | 'REACTIVATE'
 
 export interface UnloadedContractRecord {
   contractNumber: string

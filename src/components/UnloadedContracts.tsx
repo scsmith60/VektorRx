@@ -34,7 +34,7 @@ const IGNORE_PRESETS = [
 ] as const
 
 /** Every staging action except Stage requires a reason (migration 0023). Stage is audited with no reason. */
-type ReasonAction = Exclude<StagingAction, 'STAGE_FOR_LOAD'>
+type ReasonAction = Exclude<StagingAction, 'STAGE_FOR_LOAD' | 'UNSTAGE'>
 
 const REASON_META: Record<
   ReasonAction,
@@ -73,6 +73,7 @@ const REASON_META: Record<
 
 const ACTION_LABEL: Record<string, string> = {
   STAGE_FOR_LOAD: 'Staged',
+  UNSTAGE: 'Unstaged',
   HOLD: 'On hold',
   REQUEST_INFO: 'Info requested',
   IGNORE: 'Ignored',
@@ -318,6 +319,16 @@ export function UnloadedContracts({ contracts, query, canStage, onStage }: Props
                                 >
                                   <Check size={12} /> Stage
                                 </button>
+                                {c.stagingStatus === 'STAGED' && (
+                                  <button
+                                    className="btn !px-2 !py-1"
+                                    disabled={!canStage}
+                                    onClick={() => onStage(c.contractNumber, 'UNSTAGE', undefined, c.manufacturer)}
+                                    title="Unstage — return to Not staged (one click, audited)"
+                                  >
+                                    <RotateCcw size={12} /> Unstage
+                                  </button>
+                                )}
                                 <button
                                   className="btn !px-2 !py-1"
                                   disabled={!canStage || c.stagingStatus === 'ON_HOLD'}

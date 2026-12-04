@@ -171,7 +171,7 @@ export const demoSource: DataSource = {
               ? 'IGNORED'
               : 'NOT_STAGED'
     const trimmed = reason?.trim() ?? ''
-    if (action !== 'STAGE_FOR_LOAD' && !trimmed) throw new Error('A reason is required for this action.')
+    if (action !== 'STAGE_FOR_LOAD' && action !== 'UNSTAGE' && !trimmed) throw new Error('A reason is required for this action.')
     const key = demoStagingKey(manufacturer, contractNumber)
     const s = demoStore.staging.get()
     const existing = getMockDataset().unloadedContracts.find((c) => c.contractNumber === contractNumber && (!manufacturer || c.manufacturer === manufacturer))

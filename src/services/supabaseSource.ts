@@ -432,8 +432,8 @@ export const supabaseSource: DataSource = {
               ? 'IGNORED'
               : 'NOT_STAGED'
     const trimmed = reason?.trim() ?? ''
-    // Reason is required for everything except Stage (enforced again server-side by migration 0023).
-    if (action !== 'STAGE_FOR_LOAD' && !trimmed) throw new Error('A reason is required for this action.')
+    // Reason is required for everything except Stage / Unstage (enforced again server-side by migration 0023).
+    if (action !== 'STAGE_FOR_LOAD' && action !== 'UNSTAGE' && !trimmed) throw new Error('A reason is required for this action.')
     const patch: Record<string, unknown> = { staging_status: status }
     if (action === 'IGNORE') {
       patch.ignore_reason = trimmed

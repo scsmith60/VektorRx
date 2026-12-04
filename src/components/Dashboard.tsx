@@ -246,14 +246,16 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
       const base =
         action === 'STAGE_FOR_LOAD'
           ? 'staged for load'
-          : action === 'HOLD'
-            ? 'put on hold'
-            : action === 'REQUEST_INFO'
-              ? 'marked info-requested'
-              : action === 'IGNORE'
-                ? 'ignored'
-                : 'reactivated'
-      const label = action !== 'STAGE_FOR_LOAD' && trimmed ? `${base} (${trimmed})` : base
+          : action === 'UNSTAGE'
+            ? 'unstaged'
+            : action === 'HOLD'
+              ? 'put on hold'
+              : action === 'REQUEST_INFO'
+                ? 'marked info-requested'
+                : action === 'IGNORE'
+                  ? 'ignored'
+                  : 'reactivated'
+      const label = action !== 'STAGE_FOR_LOAD' && action !== 'UNSTAGE' && trimmed ? `${base} (${trimmed})` : base
       notify('ok', `${contractNumber} ${label}`)
       // Serialize writes one-at-a-time so rapid clicks never contend with each other or with a
       // heavy background dashboard reload on Supabase. UI stays instant; one refresh runs 5s after the last click.
