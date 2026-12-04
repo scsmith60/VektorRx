@@ -71,7 +71,7 @@ export function ExpiringTile({ expiry }: { expiry?: ExpirySummary }) {
       {expiry ? (
         <div className="grid gap-4 lg:grid-cols-2">
           {expiry.contracts && <Group title="Unique contracts" hint="physical ControlNumber end date" windows={expiry.contracts} unit="contracts" showContracts={false} />}
-          {expiry.tradeOrgs && <Group title="Trade orgs (7xxxxx)" hint="7xxxxx customer accounts" windows={expiry.tradeOrgs} unit="trade orgs" />}
+          {expiry.tradeOrgs && <Group title="Trade orgs (7xxxxx)" hint="unique TradeOrg · TradOrgValidTo" windows={expiry.tradeOrgs} unit="trade orgs" />}
           <Group title="Price lines" hint="contract x product" windows={expiry.pricing} />
           <Group title="Roster lines" hint="contract x customer" windows={expiry.roster} />
         </div>
