@@ -81,7 +81,9 @@ export const demoSource: DataSource = {
       exceptions: lines,
       unloadedContracts: ds.unloadedContracts.map((c) => {
         const s = staging[c.contractNumber]
-        return s ? { ...c, stagingStatus: s.status, stagedBy: s.by, stagedAt: s.at, ignoreReason: s.ignoreReason, ignoredLineCount: s.ignoredLineCount } : c
+        return s
+          ? { ...c, stagingStatus: s.status, stagedBy: s.by, stagedAt: s.at, ignoreReason: s.ignoreReason, stagingReason: s.stagingReason, ignoredLineCount: s.ignoredLineCount }
+          : c
       }),
       comparison: ds.comparison,
       quietRules: rules,
@@ -165,16 +167,33 @@ export const demoSource: DataSource = {
             : action === 'IGNORE'
               ? 'IGNORED'
               : 'NOT_STAGED'
+    const trimmed = reason?.trim() ?? ''
+    if (action !== 'STAGE_FOR_LOAD' && !trimmed) throw new Error('A reason is required for this action.')
     const s = demoStore.staging.get()
     const existing = getMockDataset().unloadedContracts.find((c) => c.contractNumber === contractNumber)
+    const fromStatus = s[contractNumber]?.status ?? existing?.stagingStatus ?? ('NOT_STAGED' as StagingStatus)
+    const at = new Date().toISOString()
     s[contractNumber] = {
       status,
       by: actor.fullName,
-      at: new Date().toISOString(),
-      ignoreReason: action === 'IGNORE' ? reason?.trim() : undefined,
+      at,
+      ignoreReason: action === 'IGNORE' ? trimmed : undefined,
+      stagingReason: action === 'STAGE_FOR_LOAD' ? undefined : status === 'NOT_STAGED' ? undefined : trimmed,
       ignoredLineCount: action === 'IGNORE' ? existing?.lineCount : undefined,
     }
     demoStore.staging.set(s)
+    // Full audit trail (demo): every click is logged with who/when/why; Stage logs with no reason.
+    const audit = demoStore.stagingAudit.get()
+    audit[contractNumber] = [
+      { contractNumber, fromStatus, toStatus: status, action, actor: actor.fullName || actor.email, at, reason: action === 'STAGE_FOR_LOAD' ? undefined : trimmed },
+      ...(audit[contractNumber] ?? []),
+    ]
+    demoStore.stagingAudit.set(audit)
+  },
+
+  async listStagingAudit(contractNumber: string) {
+    await sleep(120)
+    return demoStore.stagingAudit.get()[contractNumber] ?? []
   },
 
   async sync() {

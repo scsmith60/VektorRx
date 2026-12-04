@@ -26,6 +26,7 @@ import type {
   QuietRule,
   Severity,
   StagingAction,
+  StagingAuditRecord,
   StagingStatus,
   SyncFrequency,
   SyncSchedule,
@@ -151,6 +152,7 @@ const mapUnloaded = (r: Row): UnloadedContractRecord => ({
   stagedBy: os(r.staged_by),
   stagedAt: oiso(r.staged_at),
   ignoreReason: os(r.ignore_reason),
+  stagingReason: os(r.staging_reason),
   ignoredLineCount: on(r.ignored_line_count),
   suggestedAction: s(r.suggested_action),
 })
@@ -428,14 +430,56 @@ export const supabaseSource: DataSource = {
             : action === 'IGNORE'
               ? 'IGNORED'
               : 'NOT_STAGED'
+    const trimmed = reason?.trim() ?? ''
+    // Reason is required for everything except Stage (enforced again server-side by migration 0023).
+    if (action !== 'STAGE_FOR_LOAD' && !trimmed) throw new Error('A reason is required for this action.')
     const patch: Record<string, unknown> = { staging_status: status }
-    if (action === 'IGNORE') patch.ignore_reason = reason?.trim() ?? ''
-    else patch.ignore_reason = null
+    if (action === 'IGNORE') {
+      patch.ignore_reason = trimmed
+      patch.staging_reason = trimmed
+    } else if (action === 'HOLD' || action === 'REQUEST_INFO' || action === 'REACTIVATE') {
+      // REACTIVATE: the trigger captures staging_reason into the audit row, then clears it from the contract row.
+      patch.staging_reason = trimmed
+      patch.ignore_reason = null
+    } else {
+      patch.staging_reason = null
+      patch.ignore_reason = null
+    }
     const { error } = await requireSupabase().from('unloaded_contracts').update(patch).eq('contract_number', contractNumber)
+    if (error && /staging_reason|unloaded_contract_audit/i.test(error.message)) {
+      throw new Error('Staging audit trail needs migration 0023_contract_staging_audit.sql. Run it in the Supabase SQL Editor.')
+    }
     if (error && /ignore_reason|IGNORED/i.test(error.message)) {
       throw new Error('Ignoring contracts needs migration 0016_contract_ignore.sql. Run it in the Supabase SQL Editor.')
     }
     fail(error)
+  },
+
+  async listStagingAudit(contractNumber: string) {
+    const { data, error } = await requireSupabase()
+      .from('unloaded_contract_audit')
+      .select('contract_number,from_status,to_status,action,actor,reason,at')
+      .eq('contract_number', contractNumber)
+      .order('at', { ascending: false })
+      .limit(500)
+    if (error) {
+      if (/unloaded_contract_audit|does not exist|schema cache/i.test(error.message)) {
+        throw new Error('Staging audit trail needs migration 0023_contract_staging_audit.sql. Run it in the Supabase SQL Editor.')
+      }
+      fail(error)
+      return []
+    }
+    return ((data ?? []) as Row[]).map(
+      (r): StagingAuditRecord => ({
+        contractNumber: s(r.contract_number),
+        fromStatus: (os(r.from_status) ?? undefined) as StagingAuditRecord['fromStatus'],
+        toStatus: s(r.to_status) as StagingAuditRecord['toStatus'],
+        action: s(r.action),
+        actor: s(r.actor),
+        at: iso(r.at),
+        reason: os(r.reason),
+      }),
+    )
   },
 
   async sync(actor) {

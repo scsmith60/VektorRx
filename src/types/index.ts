@@ -143,8 +143,21 @@ export interface UnloadedContractRecord {
   stagedBy?: string
   stagedAt?: string
   ignoreReason?: string
+  /** Current reason for ON_HOLD / INFO_REQUESTED / IGNORED (migration 0023). */
+  stagingReason?: string
   ignoredLineCount?: number
   suggestedAction: string
+}
+
+/** One immutable audit row for a staging change (migration 0023). Stage is audited with no reason. */
+export interface StagingAuditRecord {
+  contractNumber: string
+  fromStatus?: StagingStatus
+  toStatus: StagingStatus
+  action: StagingAction | string
+  actor: string
+  at: string
+  reason?: string
 }
 
 /* ------------------------------------------------------------------ */

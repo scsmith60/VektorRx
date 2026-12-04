@@ -20,6 +20,7 @@ import type {
   QuietRule,
   QuietRuleDraft,
   StagingAction,
+  StagingAuditRecord,
   SyncSchedule,
   SyncStatus,
   UnloadedContractRecord,
@@ -52,6 +53,8 @@ export interface DataSource {
   setRuleEnabled(id: string, enabled: boolean): Promise<void>
   deleteRule(id: string): Promise<void>
   stage(contractNumber: string, action: StagingAction, actor: AppUser, reason?: string): Promise<void>
+  /** Full who/when/why history for one contract's staging changes (migration 0023). */
+  listStagingAudit(contractNumber: string): Promise<StagingAuditRecord[]>
   sync(actor: AppUser): Promise<SyncStatus>
   /** Kill a hung sync / scheduled scan so the agent discards it. Manager+. */
   releaseSync(actor: AppUser): Promise<SyncStatus>
@@ -81,6 +84,7 @@ export const QUERY_TABLES = [
   'email_items',
   'quiet_rules',
   'exception_audit',
+  'unloaded_contract_audit',
   'agent_heartbeats',
 ] as const
 

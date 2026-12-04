@@ -4,7 +4,7 @@
  *  - Quieted states, quiet rules and contract staging while in demo mode (until the backend is wired)
  * When Supabase is configured those mutations go to Postgres instead and only prefs stay local.
  */
-import type { AppUser, QuietRule, StagingStatus, SyncSchedule, Timeframe } from '../types'
+import type { AppUser, QuietRule, StagingAuditRecord, StagingStatus, SyncSchedule, Timeframe } from '../types'
 import type { QuietState } from '../lib/quiet'
 
 const NS = 'vektorrx.v1.'
@@ -58,8 +58,12 @@ export const demoStore = {
     set: (v: QuietRule[]) => write('demo.rules', v),
   },
   staging: {
-    get: () => read<Record<string, { status: StagingStatus; by: string; at: string; ignoreReason?: string; ignoredLineCount?: number }>>('demo.staging', {}),
-    set: (v: Record<string, { status: StagingStatus; by: string; at: string; ignoreReason?: string; ignoredLineCount?: number }>) => write('demo.staging', v),
+    get: () => read<Record<string, { status: StagingStatus; by: string; at: string; ignoreReason?: string; stagingReason?: string; ignoredLineCount?: number }>>('demo.staging', {}),
+    set: (v: Record<string, { status: StagingStatus; by: string; at: string; ignoreReason?: string; stagingReason?: string; ignoredLineCount?: number }>) => write('demo.staging', v),
+  },
+  stagingAudit: {
+    get: () => read<Record<string, StagingAuditRecord[]>>('demo.stagingAudit', {}),
+    set: (v: Record<string, StagingAuditRecord[]>) => write('demo.stagingAudit', v),
   },
   lastSync: {
     get: () => read<string | null>('demo.lastSync', null),

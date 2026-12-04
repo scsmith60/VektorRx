@@ -194,7 +194,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
     async (contractNumber: string, action: StagingAction, reason?: string) => {
       try {
         await stageUnloadedContract(contractNumber, action, user, reason)
-        const label =
+        const base =
           action === 'STAGE_FOR_LOAD'
             ? 'staged for load'
             : action === 'HOLD'
@@ -202,8 +202,9 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
               : action === 'REQUEST_INFO'
                 ? 'marked info-requested'
                 : action === 'IGNORE'
-                  ? `ignored (${reason?.trim() || 'no reason'})`
+                  ? 'ignored'
                   : 'reactivated'
+        const label = action !== 'STAGE_FOR_LOAD' && reason?.trim() ? `${base} (${reason.trim()})` : base
         notify('ok', `${contractNumber} ${label}`)
         await refresh({ silent: true })
       } catch (e) {

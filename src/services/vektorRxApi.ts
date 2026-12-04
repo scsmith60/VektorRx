@@ -107,6 +107,9 @@ export const deleteQuietRule = (id: string) => activeSource.deleteRule(id)
 export const stageUnloadedContract = (contractNumber: string, action: StagingAction, actor: AppUser, reason?: string) =>
   activeSource.stage(contractNumber, action, actor, reason)
 
+/** Full who/when/why history for one contract (migration 0023). */
+export const listStagingAudit = (contractNumber: string) => activeSource.listStagingAudit(contractNumber)
+
 /** Ask the ingestion agent (Vortex) to pull fresh EDI 845 + SAP state now. */
 export const syncEdiToSap = (actor: AppUser): Promise<SyncStatus> => activeSource.sync(actor)
 

@@ -1,8 +1,9 @@
-import { useMemo, useState, type FormEvent } from 'react'
-import { Check, Eye, EyeOff, HelpCircle, PauseCircle, RotateCcw } from 'lucide-react'
-import type { StagingAction, StagingStatus, UnloadedContractRecord } from '../types'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Check, Eye, EyeOff, HelpCircle, History, Loader2, PauseCircle, RotateCcw } from 'lucide-react'
+import type { StagingAction, StagingAuditRecord, StagingStatus, UnloadedContractRecord } from '../types'
 import { contractHaystack, fmtInt, matchesQuery } from '../lib/format'
 import { formatDate, formatDateTime, relativeTime } from '../lib/dates'
+import { listStagingAudit } from '../services/vektorRxApi'
 import { Badge, EmptyState, Modal, SectionHeader } from './ui'
 import type { Tone } from './uiUtils'
 
@@ -31,6 +32,52 @@ const IGNORE_PRESETS = [
   'Contract superseded / duplicate',
   'Do not load per manufacturer',
 ] as const
+
+/** Every staging action except Stage requires a reason (migration 0023). Stage is audited with no reason. */
+type ReasonAction = Exclude<StagingAction, 'STAGE_FOR_LOAD'>
+
+const REASON_META: Record<
+  ReasonAction,
+  { title: string; question: string; placeholder: string; presets: readonly string[]; submitLabel: string; note?: string }
+> = {
+  HOLD: {
+    title: 'Put contract on hold',
+    question: 'Why are we holding this contract?',
+    placeholder: 'e.g. Waiting on SAP / manufacturer confirmation before loading…',
+    presets: ['Waiting on manufacturer confirmation', 'Waiting on SAP follow-up', 'Pricing under review', 'Duplicate under review'],
+    submitLabel: 'Put on hold',
+  },
+  REQUEST_INFO: {
+    title: 'Request info',
+    question: 'What info do we need from the manufacturer / GPO?',
+    placeholder: 'e.g. Need correct contract number and load instructions…',
+    presets: ['Need contract number confirmed', 'Need pricing / UOM details', 'Need GPO confirmation', 'Need effective dates'],
+    submitLabel: 'Request info',
+  },
+  IGNORE: {
+    title: 'Ignore contract',
+    question: 'Why are we not loading this contract?',
+    placeholder: "e.g. We don't participate with this GPO, or products are not carried…",
+    presets: IGNORE_PRESETS,
+    submitLabel: 'Ignore contract',
+    note: 'This contract will stay hidden on future 845 syncs. If new 845 lines arrive later it will be flagged as changed in the Ignored tab so you can recheck or Reactivate it anytime. If it is ever loaded into SAP, it clears automatically.',
+  },
+  REACTIVATE: {
+    title: 'Reactivate contract',
+    question: 'Why are we reactivating this contract?',
+    placeholder: 'e.g. GPO confirmed participation — loading now…',
+    presets: ['New lines arrived — recheck', 'GPO / manufacturer confirmed', 'Ready to load into SAP'],
+    submitLabel: 'Reactivate',
+  },
+}
+
+const ACTION_LABEL: Record<string, string> = {
+  STAGE_FOR_LOAD: 'Staged',
+  HOLD: 'On hold',
+  REQUEST_INFO: 'Info requested',
+  IGNORE: 'Ignored',
+  REACTIVATE: 'Reactivated',
+}
 
 type SortKey = 'contract' | 'mfr' | 'effective' | 'lines' | 'source' | 'sap' | 'detected' | 'staging' | 'action'
 
@@ -69,8 +116,28 @@ interface Props {
 
 export function UnloadedContracts({ contracts, query, canStage, onStage }: Props) {
   const [showIgnored, setShowIgnored] = useState(false)
-  const [ignoreTarget, setIgnoreTarget] = useState<UnloadedContractRecord | null>(null)
+  const [reasonTarget, setReasonTarget] = useState<{ contract: UnloadedContractRecord; action: ReasonAction } | null>(null)
   const [reason, setReason] = useState('')
+  const [historyTarget, setHistoryTarget] = useState<UnloadedContractRecord | null>(null)
+  const [history, setHistory] = useState<StagingAuditRecord[] | null>(null)
+  const [historyError, setHistoryError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!historyTarget) return
+    let cancelled = false
+    setHistory(null)
+    setHistoryError(null)
+    listStagingAudit(historyTarget.contractNumber)
+      .then((r) => {
+        if (!cancelled) setHistory(r)
+      })
+      .catch((e) => {
+        if (!cancelled) setHistoryError(e instanceof Error ? e.message : 'Could not load audit history')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [historyTarget])
 
   const matched = useMemo(() => contracts.filter((c) => matchesQuery(contractHaystack(c), query)), [contracts, query])
   const activeRows = useMemo(() => matched.filter((c) => c.stagingStatus !== 'IGNORED'), [matched])
@@ -110,16 +177,16 @@ export function UnloadedContracts({ contracts, query, canStage, onStage }: Props
     [ignoredRows],
   )
 
-  const openIgnore = (c: UnloadedContractRecord) => {
-    setIgnoreTarget(c)
-    setReason(c.ignoreReason ?? '')
+  const openReason = (c: UnloadedContractRecord, action: ReasonAction) => {
+    setReasonTarget({ contract: c, action })
+    setReason(c.stagingReason ?? c.ignoreReason ?? '')
   }
 
-  const submitIgnore = (e: FormEvent) => {
+  const submitReason = (e: FormEvent) => {
     e.preventDefault()
-    if (!ignoreTarget || !reason.trim()) return
-    onStage(ignoreTarget.contractNumber, 'IGNORE', reason.trim())
-    setIgnoreTarget(null)
+    if (!reasonTarget || !reason.trim()) return
+    onStage(reasonTarget.contract.contractNumber, reasonTarget.action, reason.trim())
+    setReasonTarget(null)
     setReason('')
   }
 
@@ -214,9 +281,9 @@ export function UnloadedContracts({ contracts, query, canStage, onStage }: Props
                     </td>
                     <td className="td">
                       <Badge tone={STATUS_TONE[c.stagingStatus]}>{STATUS_LABEL[c.stagingStatus]}</Badge>
-                      {isIgnored && c.ignoreReason && (
-                        <div className="mt-1 max-w-[220px] text-[11px] text-slate-300" title={c.ignoreReason}>
-                          “{c.ignoreReason}”
+                      {(c.stagingReason ?? c.ignoreReason) && c.stagingStatus !== 'NOT_STAGED' && (
+                        <div className="mt-1 max-w-[220px] text-[11px] text-slate-300" title={c.stagingReason ?? c.ignoreReason}>
+                          “{c.stagingReason ?? c.ignoreReason}”
                         </div>
                       )}
                       {c.stagedBy && (
@@ -226,13 +293,21 @@ export function UnloadedContracts({ contracts, query, canStage, onStage }: Props
                       )}
                     </td>
                     <td className="td">
+                      <button
+                        type="button"
+                        className="btn !px-2 !py-1"
+                        onClick={() => setHistoryTarget(c)}
+                        title="Audit trail — who moved this contract, when, and why"
+                      >
+                        <History size={12} /> History
+                      </button>
                       {isIgnored ? (
-                        <div className="flex items-center gap-1">
+                        <div className="mt-1 flex items-center gap-1">
                           <button
                             className="btn btn-primary !px-2 !py-1"
                             disabled={!canStage}
-                            onClick={() => onStage(c.contractNumber, 'REACTIVATE')}
-                            title="Return this contract to the active unloaded queue"
+                            onClick={() => openReason(c, 'REACTIVATE')}
+                            title="Return this contract to the active unloaded queue (reason required, audited)"
                           >
                             <RotateCcw size={12} /> Reactivate
                           </button>
@@ -251,24 +326,24 @@ export function UnloadedContracts({ contracts, query, canStage, onStage }: Props
                             <button
                               className="btn !px-2 !py-1"
                               disabled={!canStage || c.stagingStatus === 'ON_HOLD'}
-                              onClick={() => onStage(c.contractNumber, 'HOLD')}
-                              title="Hold - do not load yet"
+                              onClick={() => openReason(c, 'HOLD')}
+                              title="Hold - do not load yet (reason required, audited)"
                             >
                               <PauseCircle size={12} />
                             </button>
                             <button
                               className="btn !px-2 !py-1"
                               disabled={!canStage || c.stagingStatus === 'INFO_REQUESTED'}
-                              onClick={() => onStage(c.contractNumber, 'REQUEST_INFO')}
-                              title="Request info from manufacturer / GPO"
+                              onClick={() => openReason(c, 'REQUEST_INFO')}
+                              title="Request info from manufacturer / GPO (reason required, audited)"
                             >
                               <HelpCircle size={12} />
                             </button>
                             <button
                               className="btn !px-2 !py-1"
                               disabled={!canStage}
-                              onClick={() => openIgnore(c)}
-                              title="Ignore contract — suppresses it on future 845 syncs (can reactivate anytime)"
+                              onClick={() => openReason(c, 'IGNORE')}
+                              title="Ignore contract — suppresses it on future 845 syncs (reason required, audited)"
                             >
                               <EyeOff size={12} />
                             </button>
@@ -287,37 +362,38 @@ export function UnloadedContracts({ contracts, query, canStage, onStage }: Props
         )}
       </div>
 
-      {ignoreTarget && (
+      {reasonTarget && (
         <Modal
-          title={`Ignore contract ${ignoreTarget.contractNumber}`}
-          onClose={() => setIgnoreTarget(null)}
+          title={`${REASON_META[reasonTarget.action].title} — ${reasonTarget.contract.contractNumber}`}
+          onClose={() => setReasonTarget(null)}
           footer={
             <>
-              <button type="button" className="btn" onClick={() => setIgnoreTarget(null)}>
+              <button type="button" className="btn" onClick={() => setReasonTarget(null)}>
                 Cancel
               </button>
-              <button type="submit" form="ignore-contract-form" className="btn btn-primary" disabled={!reason.trim()}>
-                <EyeOff size={13} /> Ignore contract
+              <button type="submit" form="staging-reason-form" className="btn btn-primary" disabled={!reason.trim()}>
+                {reasonTarget.action === 'HOLD' ? <PauseCircle size={13} /> : reasonTarget.action === 'REQUEST_INFO' ? <HelpCircle size={13} /> : reasonTarget.action === 'REACTIVATE' ? <RotateCcw size={13} /> : <EyeOff size={13} />}
+                {REASON_META[reasonTarget.action].submitLabel}
               </button>
             </>
           }
         >
-          <form id="ignore-contract-form" onSubmit={submitIgnore} className="space-y-3 text-xs">
+          <form id="staging-reason-form" onSubmit={submitReason} className="space-y-3 text-xs">
             <div className="rounded-md border border-obsidian-600 bg-obsidian-850 px-3 py-2 text-slate-300">
               <div className="font-semibold text-slate-100">
-                {ignoreTarget.manufacturer}
-                {ignoreTarget.gpo ? ` · ${ignoreTarget.gpo}` : ''}
+                {reasonTarget.contract.manufacturer}
+                {reasonTarget.contract.gpo ? ` · ${reasonTarget.contract.gpo}` : ''}
               </div>
               <div className="mt-0.5 text-[11px] text-slate-400">
-                {fmtInt(ignoreTarget.lineCount)} lines ({fmtInt(ignoreTarget.pricingLineCount)} px / {fmtInt(ignoreTarget.rosterLineCount)} rstr) &middot;{' '}
-                {formatDate(ignoreTarget.effectiveDate)} to {formatDate(ignoreTarget.expirationDate)}
+                {fmtInt(reasonTarget.contract.lineCount)} lines ({fmtInt(reasonTarget.contract.pricingLineCount)} px / {fmtInt(reasonTarget.contract.rosterLineCount)} rstr) &middot;{' '}
+                {formatDate(reasonTarget.contract.effectiveDate)} to {formatDate(reasonTarget.contract.expirationDate)}
               </div>
             </div>
 
             <div className="space-y-1.5">
               <span className="panel-title">Quick reasons</span>
               <div className="flex flex-wrap gap-1.5">
-                {IGNORE_PRESETS.map((p) => (
+                {REASON_META[reasonTarget.action].presets.map((p) => (
                   <button
                     key={p}
                     type="button"
@@ -331,22 +407,68 @@ export function UnloadedContracts({ contracts, query, canStage, onStage }: Props
             </div>
 
             <label className="block space-y-1">
-              <span className="panel-title">Why are we not loading this contract?</span>
+              <span className="panel-title">{REASON_META[reasonTarget.action].question}</span>
               <textarea
                 className="input min-h-[76px] resize-y"
                 required
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                placeholder="e.g. We don't participate with this GPO, or products are not carried…"
+                placeholder={REASON_META[reasonTarget.action].placeholder}
               />
             </label>
 
             <p className="text-[11px] leading-relaxed text-slate-500">
-              This contract will stay hidden on future 845 syncs. If new 845 lines arrive later it will be flagged as{' '}
-              <b className="text-slate-400">changed</b> in the Ignored tab so you can recheck or <b className="text-slate-400">Reactivate</b> it anytime. If it
-              is ever loaded into SAP, it clears automatically.
+              {REASON_META[reasonTarget.action].note ?? 'Your login email and this reason are written to the audit trail for this contract.'}
             </p>
           </form>
+        </Modal>
+      )}
+
+      {historyTarget && (
+        <Modal title={`Audit history — ${historyTarget.contractNumber}`} onClose={() => setHistoryTarget(null)} wide>
+          {historyError && (
+            <div role="alert" className="rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+              {historyError}
+            </div>
+          )}
+          {history == null && !historyError && (
+            <div className="flex items-center gap-2 py-8 text-sm text-slate-400">
+              <Loader2 size={14} className="animate-spin" /> Loading audit history…
+            </div>
+          )}
+          {history != null && history.length === 0 && (
+            <div className="py-8 text-center text-sm text-slate-500">
+              No staging changes recorded yet. The audit trail starts with the first Stage / Hold / Request info / Ignore / Reactivate click (migration 0023).
+            </div>
+          )}
+          {history != null && history.length > 0 && (
+            <div className="max-h-[50vh] overflow-auto rounded border border-obsidian-600">
+              <table className="w-full border-collapse">
+                <thead>
+                  <tr>
+                    <th className="th">When</th>
+                    <th className="th">Who</th>
+                    <th className="th">Action</th>
+                    <th className="th">Move</th>
+                    <th className="th">Reason</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {history.map((h, i) => (
+                    <tr key={i} className="hover:bg-obsidian-700/50">
+                      <td className="td whitespace-nowrap text-slate-400" title={h.at}>{formatDateTime(h.at)}</td>
+                      <td className="td text-slate-200">{h.actor}</td>
+                      <td className="td"><Badge tone={h.action === 'IGNORE' ? 'slate' : h.action === 'STAGE_FOR_LOAD' ? 'emerald' : 'violet'}>{ACTION_LABEL[h.action] ?? h.action}</Badge></td>
+                      <td className="td font-mono text-[11px] text-slate-400">
+                        {h.fromStatus ? STATUS_LABEL[h.fromStatus] : '—'} → {STATUS_LABEL[h.toStatus] ?? h.toStatus}
+                      </td>
+                      <td className="td max-w-[280px] text-slate-300">{h.reason ? `“${h.reason}”` : <span className="text-slate-500">—</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </Modal>
       )}
     </section>
