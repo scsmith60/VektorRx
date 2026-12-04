@@ -79,8 +79,11 @@ interface Props {
 
 export function KpiStrip({ snapshot: s, activeCounts, onNavigate, onOpenEmails }: Props) {
   const { email, edi845 } = s
-  const unstaged = s.unloadedContracts.filter((c) => c.stagingStatus === 'NOT_STAGED')
-  const unloadedLines = s.unloadedContracts.reduce((n, c) => n + c.lineCount, 0)
+  // Ignored contracts are dispositioned work — keep them off the headline (same "active" view as the table).
+  const activeUnloaded = s.unloadedContracts.filter((c) => c.stagingStatus !== 'IGNORED')
+  const ignoredCount = s.unloadedContracts.length - activeUnloaded.length
+  const unstaged = activeUnloaded.filter((c) => c.stagingStatus === 'NOT_STAGED')
+  const unloadedLines = activeUnloaded.reduce((n, c) => n + c.lineCount, 0)
 
   return (
     <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -136,13 +139,14 @@ export function KpiStrip({ snapshot: s, activeCounts, onNavigate, onOpenEmails }
       </Card>
 
       <Card icon={<FileWarning size={14} />} title="Contracts Not Loaded" accent="amber" onClick={() => onNavigate('contracts')}>
-        <Big value={fmtInt(s.unloadedContracts.length)} sub={`${fmtInt(unloadedLines)} lines awaiting SAP`} />
+        <Big value={fmtInt(activeUnloaded.length)} sub={`${fmtInt(unloadedLines)} lines awaiting SAP`} />
         <div className="flex gap-1.5">
           <Badge tone="amber">{unstaged.length} not staged</Badge>
-          <Badge tone="emerald">{s.unloadedContracts.filter((c) => c.stagingStatus === 'STAGED').length} staged</Badge>
+          <Badge tone="emerald">{activeUnloaded.filter((c) => c.stagingStatus === 'STAGED').length} staged</Badge>
+          {ignoredCount > 0 && <Badge tone="slate">{ignoredCount} ignored</Badge>}
         </div>
         <ul className="space-y-1">
-          {s.unloadedContracts.slice(0, 3).map((c) => (
+          {activeUnloaded.slice(0, 3).map((c) => (
             <li key={c.contractNumber} className="flex items-center justify-between text-[11px]">
               <span className="font-mono text-slate-200">{c.contractNumber}</span>
               <span className="truncate pl-2 text-slate-500">
@@ -150,7 +154,7 @@ export function KpiStrip({ snapshot: s, activeCounts, onNavigate, onOpenEmails }
               </span>
             </li>
           ))}
-          {!s.unloadedContracts.length && <li className="text-[11px] text-slate-500">All contracts posted.</li>}
+          {!activeUnloaded.length && <li className="text-[11px] text-slate-500">All contracts posted.</li>}
         </ul>
       </Card>
 
