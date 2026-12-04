@@ -620,14 +620,14 @@ export const supabaseSource: DataSource = {
   async listExpiryDetails(kind: ExpiryKind, bucket: 30 | 60 | 90): Promise<ExpiryDetailRow[]> {
     const { data, error } = await requireSupabase()
       .from('contract_expiry_details')
-      .select('kind,bucket,contract_number,trade_org,customer_account,customer_name,ndc,product_description,manufacturer,end_date')
+      .select('kind,bucket,contract_number,trade_org,trade_org_name,customer_account,customer_name,ndc,product_description,product_number,manufacturer,gpo_name,agreement_name,end_date')
       .eq('kind', kind)
       .eq('bucket', bucket)
       .order('end_date', { ascending: true })
       .limit(5000)
     if (error) {
       if (/contract_expiry_details|does not exist|schema cache/i.test(error.message)) {
-        throw new Error('Expiry drill-down needs migration 0019_contract_expiry_details.sql. Run it in the Supabase SQL Editor.')
+        throw new Error('Expiry drill-down needs migrations 0019 through 0022 (contract_expiry_details). Run any missing ones in the Supabase SQL Editor.')
       }
       fail(error)
       return []
@@ -637,11 +637,15 @@ export const supabaseSource: DataSource = {
       bucket,
       contractNumber: r.contract_number ? s(r.contract_number) : null,
       tradeOrg: r.trade_org ? s(r.trade_org) : null,
+      tradeOrgName: r.trade_org_name ? s(r.trade_org_name) : null,
       customerAccount: r.customer_account ? s(r.customer_account) : null,
       customerName: r.customer_name ? s(r.customer_name) : null,
       ndc: r.ndc ? s(r.ndc) : null,
       productDescription: r.product_description ? s(r.product_description) : null,
+      productNumber: r.product_number ? s(r.product_number) : null,
       manufacturer: r.manufacturer ? s(r.manufacturer) : null,
+      gpoName: r.gpo_name ? s(r.gpo_name) : null,
+      agreementName: r.agreement_name ? s(r.agreement_name) : null,
       endDate: r.end_date ? s(r.end_date) : null,
     }))
   },

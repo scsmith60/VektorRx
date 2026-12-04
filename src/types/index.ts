@@ -450,11 +450,15 @@ export interface ExpiryDetailRow {
   bucket: 30 | 60 | 90
   contractNumber: string | null
   tradeOrg: string | null
+  tradeOrgName: string | null
   customerAccount: string | null
   customerName: string | null
   ndc: string | null
   productDescription: string | null
+  productNumber: string | null
   manufacturer: string | null
+  gpoName: string | null
+  agreementName: string | null
   endDate: string | null
 }
 

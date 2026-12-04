@@ -111,11 +111,23 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: 30 | 
 
   const filtered = (rows ?? []).filter((r) => {
     if (!q.trim()) return true
-    const hay = `${r.contractNumber ?? ''} ${r.tradeOrg ?? ''} ${r.customerAccount ?? ''} ${r.customerName ?? ''} ${r.ndc ?? ''} ${r.productDescription ?? ''} ${r.manufacturer ?? ''}`.toLowerCase()
+    const hay = `${r.contractNumber ?? ''} ${r.tradeOrg ?? ''} ${r.tradeOrgName ?? ''} ${r.customerAccount ?? ''} ${r.customerName ?? ''} ${r.ndc ?? ''} ${r.productNumber ?? ''} ${r.productDescription ?? ''} ${r.manufacturer ?? ''} ${r.gpoName ?? ''} ${r.agreementName ?? ''}`.toLowerCase()
     return hay.includes(q.trim().toLowerCase())
   })
 
-  const csvCols = ['kind', 'bucket', 'contractNumber', 'tradeOrg', 'customerAccount', 'customerName', 'ndc', 'productDescription', 'manufacturer', 'endDate']
+  // Price lines have no trade org / customer; roster has no trade org / NDC; trade orgs have no customer / NDC.
+  // Hide those always-empty columns instead of showing dashes.
+  const showTradeOrg = kind === 'TRADE_ORG'
+  const showCustomer = kind === 'ROSTER'
+  const showNdc = kind === 'PRICING'
+  const csvCols =
+    kind === 'CONTRACTS'
+      ? ['kind', 'bucket', 'contractNumber', 'agreementName', 'manufacturer', 'gpoName', 'endDate']
+      : kind === 'PRICING'
+        ? ['kind', 'bucket', 'contractNumber', 'ndc', 'productNumber', 'productDescription', 'manufacturer', 'gpoName', 'agreementName', 'endDate']
+        : kind === 'ROSTER'
+          ? ['kind', 'bucket', 'contractNumber', 'customerAccount', 'customerName', 'manufacturer', 'gpoName', 'agreementName', 'endDate']
+          : ['kind', 'bucket', 'contractNumber', 'tradeOrg', 'tradeOrgName', 'manufacturer', 'gpoName', 'agreementName', 'endDate']
 
   return (
     <Modal title={`${KIND_TITLE[kind]} — ${BAND_LABEL[bucket]}`} onClose={onClose} wide>
@@ -125,7 +137,7 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: 30 | 
             <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
             <input
               className="input pl-8"
-              placeholder="Filter contract, trade org, customer, NDC…"
+              placeholder="Filter contract, trade org, name, customer, NDC…"
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
@@ -173,9 +185,13 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: 30 | 
               <thead>
                 <tr>
                   <th className="th">Contract</th>
-                  <th className="th">Trade org</th>
-                  <th className="th">Customer</th>
-                  <th className="th">NDC / Product</th>
+                  <th className="th">Agreement name</th>
+                  <th className="th">Manufacturer</th>
+                  <th className="th">GPO</th>
+                  {showTradeOrg && <th className="th">Trade org</th>}
+                  {showTradeOrg && <th className="th">Trade org name</th>}
+                  {showCustomer && <th className="th">Customer</th>}
+                  {showNdc && <th className="th">NDC / Product</th>}
                   <th className="th">Ends</th>
                   <th className="th">Days left</th>
                 </tr>
@@ -186,17 +202,38 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: 30 | 
                   return (
                     <tr key={i} className="hover:bg-obsidian-700/50">
                       <td className="td font-mono text-slate-100">{r.contractNumber || '—'}</td>
-                      <td className="td font-mono text-slate-200">{r.tradeOrg || '—'}</td>
                       <td className="td max-w-[220px]">
-                        {r.customerName ? <div className="truncate text-slate-200" title={r.customerName}>{r.customerName}</div> : null}
-                        <div className="font-mono text-[10.5px] text-slate-500">{r.customerAccount || ''}</div>
-                        {!r.customerName && !r.customerAccount && <span className="text-slate-500">—</span>}
+                        {r.agreementName ? <div className="truncate text-slate-200" title={r.agreementName}>{r.agreementName}</div> : <span className="text-slate-500">—</span>}
                       </td>
-                      <td className="td max-w-[220px]">
-                        {r.ndc ? <div className="font-mono text-slate-100">{r.ndc}</div> : null}
-                        <div className="truncate text-[10.5px] text-slate-500" title={r.productDescription ?? ''}>{r.productDescription || r.manufacturer || ''}</div>
-                        {!r.ndc && !r.productDescription && !r.manufacturer && <span className="text-slate-500">—</span>}
+                      <td className="td max-w-[160px]">
+                        {r.manufacturer ? <div className="truncate text-slate-200" title={r.manufacturer}>{r.manufacturer}</div> : <span className="text-slate-500">—</span>}
                       </td>
+                      <td className="td max-w-[160px]">
+                        {r.gpoName ? <div className="truncate text-slate-300" title={r.gpoName}>{r.gpoName}</div> : <span className="text-slate-500">—</span>}
+                      </td>
+                      {showTradeOrg && <td className="td font-mono text-slate-200">{r.tradeOrg || '—'}</td>}
+                      {showTradeOrg && (
+                        <td className="td max-w-[240px]">
+                          {r.tradeOrgName ? <div className="truncate text-slate-200" title={r.tradeOrgName}>{r.tradeOrgName}</div> : <span className="text-slate-500">—</span>}
+                        </td>
+                      )}
+                      {showCustomer && (
+                        <td className="td max-w-[220px]">
+                          {r.customerName ? <div className="truncate text-slate-200" title={r.customerName}>{r.customerName}</div> : null}
+                          <div className="font-mono text-[10.5px] text-slate-500">{r.customerAccount || ''}</div>
+                          {!r.customerName && !r.customerAccount && <span className="text-slate-500">—</span>}
+                        </td>
+                      )}
+                      {showNdc && (
+                        <td className="td max-w-[320px] min-w-[220px]">
+                          {r.ndc ? <div className="font-mono text-slate-100">{r.ndc}</div> : null}
+                          {(r.productNumber ?? '').replace(/^0+(?=.)/, '') ? (
+                            <div className="font-mono text-[10.5px] text-slate-400">{(r.productNumber ?? '').replace(/^0+(?=.)/, '')}</div>
+                          ) : null}
+                          <div className="truncate text-[11px] text-slate-200" title={r.productDescription ?? ''}>{r.productDescription !== r.productNumber ? (r.productDescription ?? '') : ''}</div>
+                          {!r.ndc && !r.productNumber && !r.productDescription && <span className="text-slate-500">—</span>}
+                        </td>
+                      )}
                       <td className="td font-mono text-slate-300">{r.endDate || '—'}</td>
                       <td className="td">
                         {left == null ? (
