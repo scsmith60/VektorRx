@@ -460,31 +460,17 @@ export const supabaseSource: DataSource = {
     // manufacturer + contract — never another manufacturer's lines under the same number).
     // The exceptions_guard trigger writes the QUIET audit row per line with the caller's email.
     if (action === 'IGNORE') {
+      // One filtered UPDATE (no ID list in the URL — a big IN list blows past firewall header limits).
       const sb = requireSupabase()
-      const quietReason = `Contract ignored: ${trimmed}`
-      let afterId: string | null = null
-      for (;;) {
-        let q = sb
-          .from('edi845_exceptions')
-          .select('id')
-          .eq('contract_number', contractNumber)
-          .is('resolved_at', null)
-          .eq('is_quieted', false)
-          .order('id', { ascending: true })
-          .limit(1000)
-        if (manufacturer) q = q.eq('manufacturer', manufacturer)
-        if (afterId !== null) q = q.gt('id', afterId)
-        const { data, error: listError } = await q
-        if (listError) fail(listError)
-        const ids = ((data ?? []) as Row[]).map((r) => s(r.id))
-        if (!ids.length) break
-        const { error: updateError } = await sb
-          .from('edi845_exceptions')
-          .update({ is_quieted: true, quiet_reason: quietReason })
-          .in('id', ids)
-        if (updateError) fail(updateError)
-        afterId = ids[ids.length - 1]
-      }
+      let q = sb
+        .from('edi845_exceptions')
+        .update({ is_quieted: true, quiet_reason: `Contract ignored: ${trimmed}` })
+        .eq('contract_number', contractNumber)
+        .is('resolved_at', null)
+        .eq('is_quieted', false)
+      if (manufacturer) q = q.eq('manufacturer', manufacturer)
+      const { error: updateError } = await q
+      if (updateError) fail(updateError)
     }
   },
 
