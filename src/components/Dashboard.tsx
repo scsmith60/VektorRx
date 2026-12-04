@@ -22,7 +22,6 @@ import { CommandBar } from './CommandBar'
 import { KpiStrip } from './KpiStrip'
 import { ExpiringTile } from './ExpiringTile'
 import { HighlightsPanel } from './HighlightsPanel'
-import { ReconciliationView } from './ReconciliationView'
 import { UnloadedContracts } from './UnloadedContracts'
 import { ExceptionWorkbench } from './ExceptionWorkbench'
 import { EmailDrilldown } from './EmailDrilldown'
@@ -41,13 +40,11 @@ interface Props {
 export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Props) {
   const [prefs, setPrefs] = useState<UiPrefs>(() => ({ ...prefsStore.get(), theme: initialTheme() }))
   useTheme(prefs.theme)
-  const [query, setQuery] = useState('')
   const [emailsOpen, setEmailsOpen] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [releasing, setReleasing] = useState(false)
   const [toasts, setToasts] = useState<Toast[]>([])
   const toastId = useRef(0)
-  const searchRef = useRef<HTMLInputElement>(null)
 
   // Background refresh debounced so rapid clicks don't fire heavy dashboard reloads while writes are in flight.
   const bgRefreshTimer = useRef<number | null>(null)
@@ -88,24 +85,11 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
     [dismiss],
   )
 
-  // "/" focuses global search from anywhere
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement
-      if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) {
-        e.preventDefault()
-        searchRef.current?.focus()
-        searchRef.current?.select()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
-
   const tab: MainTab =
     (prefs.tab === 'query' && !permissions.canQuery) ||
     (prefs.tab === 'admin' && !permissions.canAdmin) ||
-    (prefs.tab as string) === 'schedule' // old saved preference: Schedule now lives inside Admin
+    (prefs.tab as string) === 'schedule' || // old saved preference: Schedule now lives inside Admin
+    (prefs.tab as string) === 'reconciliation' // dropped tab: 845 vs SAP was empty and duplicated Exceptions
       ? 'overview'
       : prefs.tab
 
@@ -336,7 +320,6 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
   const tabs: { id: MainTab; label: string; badge?: number; show: boolean }[] = [
     { id: 'overview', label: 'Overview', show: true },
     { id: 'exceptions', label: '845 Exceptions', badge: activeCounts.pricing + activeCounts.roster, show: true },
-    { id: 'reconciliation', label: '845 vs SAP', show: true },
     { id: 'contracts', label: 'Contracts Not Loaded', badge: snapshot?.unloadedContracts.filter((c) => c.stagingStatus !== 'IGNORED').length, show: true },
     { id: 'highlights', label: 'Weekly & YTD Highlights', show: true },
     { id: 'query', label: 'Query Center', show: permissions.canQuery },
@@ -352,9 +335,6 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
         onTimeframe={(t: Timeframe) => updatePrefs({ timeframe: t })}
         showQuieted={prefs.showQuieted}
         onShowQuieted={(v) => updatePrefs({ showQuieted: v })}
-        query={query}
-        onQuery={setQuery}
-        searchRef={searchRef}
         sync={snapshot?.sync}
         mode={snapshot?.mode ?? dataMode}
         refreshing={refreshing}
@@ -397,7 +377,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
                 <KpiStrip snapshot={snapshot} activeCounts={activeCounts} onNavigate={(t) => updatePrefs({ tab: t })} onOpenEmails={() => setEmailsOpen(true)} />
                 <ExpiringTile expiry={snapshot.expiry} />
                 <HighlightsPanel weekly={snapshot.weekly} ytd={snapshot.ytd} compact />
-                <UnloadedContracts contracts={snapshot.unloadedContracts} query={query} canStage={permissions.canStage} onStage={(c, a, r, m) => void handleStage(c, a, r, m)} />
+                <UnloadedContracts contracts={snapshot.unloadedContracts} canStage={permissions.canStage} onStage={(c, a, r, m) => void handleStage(c, a, r, m)} />
               </>
             )}
             {tab === 'exceptions' && (
@@ -407,7 +387,6 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
                   exceptions={snapshot.exceptions}
                   totalCounts={snapshot.exceptionCounts}
                   rules={snapshot.quietRules}
-                  query={query}
                   showQuieted={prefs.showQuieted}
                   perms={permissions}
                   onQuiet={handleQuiet}
@@ -418,8 +397,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
                 />
               </>
             )}
-            {tab === 'reconciliation' && <ReconciliationView rows={snapshot.comparison} query={query} />}
-            {tab === 'contracts' && <UnloadedContracts contracts={snapshot.unloadedContracts} query={query} canStage={permissions.canStage} onStage={(c, a, r, m) => void handleStage(c, a, r, m)} />}
+            {tab === 'contracts' && <UnloadedContracts contracts={snapshot.unloadedContracts} canStage={permissions.canStage} onStage={(c, a, r, m) => void handleStage(c, a, r, m)} />}
             {tab === 'highlights' && <HighlightsPanel weekly={snapshot.weekly} ytd={snapshot.ytd} />}
             {tab === 'query' && permissions.canQuery && <QueryCenter mode={snapshot.mode} actor={user} />}
             {tab === 'admin' && permissions.canAdmin && (
@@ -443,7 +421,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
         VektorRx &middot; EDI 845 = incoming pricing + roster feed &middot; 844 = outbound chargeback context &middot; {snapshot ? `snapshot ${new Date(snapshot.generatedAt).toLocaleTimeString()}` : ''}
       </footer>
 
-      {emailsOpen && snapshot && <EmailDrilldown email={snapshot.email} movements={snapshot.emailMovements} query={query} onClose={() => setEmailsOpen(false)} />}
+      {emailsOpen && snapshot && <EmailDrilldown email={snapshot.email} movements={snapshot.emailMovements} onClose={() => setEmailsOpen(false)} />}
       <Toasts toasts={toasts} dismiss={dismiss} />
     </div>
   )

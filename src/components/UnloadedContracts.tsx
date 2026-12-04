@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Check, Clock, Eye, EyeOff, HelpCircle, Loader2, PauseCircle, RotateCcw } from 'lucide-react'
+import { Check, Clock, Eye, EyeOff, HelpCircle, Loader2, PauseCircle, RotateCcw, Search, X } from 'lucide-react'
 import type { StagingAction, StagingAuditRecord, StagingStatus, UnloadedContractRecord } from '../types'
 import { contractHaystack, fmtInt, matchesQuery } from '../lib/format'
 import { formatDate, formatDateTime, relativeTime } from '../lib/dates'
@@ -111,12 +111,12 @@ function sortValue(c: UnloadedContractRecord, key: SortKey): string | number {
 
 interface Props {
   contracts: UnloadedContractRecord[]
-  query: string
   canStage: boolean
   onStage: (contractNumber: string, action: StagingAction, reason?: string, manufacturer?: string) => void
 }
 
-export function UnloadedContracts({ contracts, query, canStage, onStage }: Props) {
+export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
+  const [query, setQuery] = useState('')
   const [showIgnored, setShowIgnored] = useState(false)
   const [reasonTarget, setReasonTarget] = useState<{ contract: UnloadedContractRecord; action: ReasonAction } | null>(null)
   const [reason, setReason] = useState('')
@@ -203,6 +203,22 @@ export function UnloadedContracts({ contracts, query, canStage, onStage }: Props
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-56">
+              <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
+              <input
+                className="input !pl-8 !pr-7"
+                placeholder="Search contracts…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => e.key === 'Escape' && (setQuery(''), e.currentTarget.blur())}
+                aria-label="Search contracts"
+              />
+              {query && (
+                <button className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-100" onClick={() => setQuery('')} aria-label="Clear search">
+                  <X size={13} />
+                </button>
+              )}
+            </div>
             {ignoredRows.length > 0 && (
               <button
                 type="button"

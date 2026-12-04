@@ -86,8 +86,9 @@ export async function unquietExceptionLines(ids: string[], actor: AppUser): Prom
 
 export async function createQuietRule(draft: QuietRuleDraft, actor: AppUser): Promise<{ rule: QuietRule; matched: number }> {
   if (!draft.name.trim() || !draft.reason.trim()) throw new Error('Rule name and reason are required.')
-  if (!draft.reasonCode && !draft.category && !draft.manufacturer?.trim() && !draft.ndc?.trim()) {
-    throw new Error('A rule needs at least one match criterion (reason code, category, manufacturer or NDC).')
+  const hasConditions = (draft.conditions ?? []).some((c) => c.field && c.op)
+  if (!hasConditions && !draft.reasonCode && !draft.category && !draft.manufacturer?.trim() && !draft.ndc?.trim()) {
+    throw new Error('A rule needs at least one match condition.')
   }
   return activeSource.createRule(
     {

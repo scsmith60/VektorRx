@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, Search, X } from 'lucide-react'
 import type { EmailItem, EmailMovement, EmailSummaryMetric } from '../types'
 import { formatDateTime } from '../lib/dates'
 import { matchesQuery } from '../lib/format'
@@ -46,7 +46,8 @@ function Timeline({ item, moves }: { item: EmailItem; moves: EmailMovement[] }) 
   )
 }
 
-export function EmailDrilldown({ email, movements, query, onClose }: { email: EmailSummaryMetric; movements: EmailMovement[]; query: string; onClose: () => void }) {
+export function EmailDrilldown({ email, movements, onClose }: { email: EmailSummaryMetric; movements: EmailMovement[]; onClose: () => void }) {
+  const [query, setQuery] = useState('')
   const [expanded, setExpanded] = useState<string | null>(null)
   const byId = useMemo(() => {
     const m = new Map<string, EmailMovement[]>()
@@ -84,6 +85,22 @@ export function EmailDrilldown({ email, movements, query, onClose }: { email: Em
           </Badge>
         )}
         {email.resolvedUnarchived > 0 && <Badge tone="amber">{email.resolvedUnarchived} resolved, never archived</Badge>}
+      </div>
+      <div className="relative mb-2.5 w-full max-w-md">
+        <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
+        <input
+          className="input !pl-8 !pr-7"
+          placeholder="Search inbox items — subject, contract, sender…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => e.key === 'Escape' && (setQuery(''), e.currentTarget.blur())}
+          aria-label="Search inbox items"
+        />
+        {query && (
+          <button className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-100" onClick={() => setQuery('')} aria-label="Clear search">
+            <X size={13} />
+          </button>
+        )}
       </div>
       <div className="max-h-[55vh] overflow-auto rounded border border-obsidian-600">
         {items.length === 0 ? (

@@ -245,6 +245,32 @@ export type RosterExceptionCode =
 export type ExceptionCode = PricingExceptionCode | RosterExceptionCode
 export type Severity = 'HIGH' | 'MEDIUM' | 'LOW'
 
+/** Fields a quiet-rule condition can test. Each maps to a column on edi845_exceptions (and Edi845ExceptionLine). */
+export type RuleField =
+  | 'category'
+  | 'reason_code'
+  | 'severity'
+  | 'contract_number'
+  | 'manufacturer'
+  | 'gpo'
+  | 'ndc'
+  | 'item_description'
+  | 'customer_name'
+  | 'customer_account'
+  | 'dea_number'
+  | 'hin'
+  | 'uom'
+  | 'batch_id'
+
+export type RuleOp = 'eq' | 'ne' | 'contains' | 'not_contains' | 'starts_with' | 'ends_with' | 'is_empty' | 'not_empty'
+
+export interface QuietRuleCondition {
+  field: RuleField
+  op: RuleOp
+  /** Unused for is_empty / not_empty. */
+  value?: string
+}
+
 export interface Edi845ExceptionLine {
   id: string
   category: ExceptionCategory
@@ -295,11 +321,13 @@ export interface Edi845ExceptionLine {
 export interface QuietRule {
   id: string
   name: string
-  /** Any combination of criteria; a rule needs at least one. All provided criteria must match. */
+  /** Legacy single-field criteria (still enforced AND-style, for older rules). New rules prefer `conditions`. */
   reasonCode?: ExceptionCode
   category?: ExceptionCategory
   manufacturer?: string
   ndc?: string
+  /** General conditions (migration 0028). A rule needs at least one criterion across both shapes. All must match. */
+  conditions?: QuietRuleCondition[]
   reason: string
   /** Days the quiet remains in force once applied; undefined = until restored. */
   expiresInDays?: number
@@ -320,6 +348,7 @@ export interface QuietRuleDraft {
   category?: ExceptionCategory
   manufacturer?: string
   ndc?: string
+  conditions?: QuietRuleCondition[]
   reason: string
   expiresInDays?: number
 }

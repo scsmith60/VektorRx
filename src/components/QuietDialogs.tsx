@@ -1,7 +1,8 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import type { Edi845ExceptionLine, ExceptionCategory, ExceptionCode, QuietDraft, QuietRule, QuietRuleDraft } from '../types'
-import { CATEGORY_LABELS, EXCEPTION_CODES, EXCEPTION_CODE_LIST, QUICK_QUIET_REASONS } from '../lib/labels'
-import { describeRule, ruleMatches } from '../lib/quiet'
+import { Plus, Trash2 } from 'lucide-react'
+import type { Edi845ExceptionLine, QuietDraft, QuietRule, QuietRuleCondition, QuietRuleDraft, RuleField, RuleOp } from '../types'
+import { EXCEPTION_CODES, EXCEPTION_CODE_LIST, QUICK_QUIET_REASONS } from '../lib/labels'
+import { deriveConditions, describeRule, RULE_FIELDS, ruleMatches, opsForField } from '../lib/quiet'
 import { Badge, Modal } from './ui'
 import { cx } from './uiUtils'
 
@@ -146,30 +147,35 @@ export function RuleDialog({
   onClose: () => void
 }) {
   const [name, setName] = useState(initial?.name ?? '')
-  const [category, setCategory] = useState<ExceptionCategory | ''>(initial?.category ?? '')
-  const [reasonCode, setReasonCode] = useState<ExceptionCode | ''>(initial?.reasonCode ?? '')
-  const [manufacturer, setManufacturer] = useState(initial?.manufacturer ?? '')
-  const [ndc, setNdc] = useState(initial?.ndc ?? '')
+  const [conditions, setConditions] = useState<QuietRuleCondition[]>(() => {
+    const seeded = deriveConditions({ ...(initial ?? {}), name: '', reason: '' } as QuietRuleDraft)
+    return seeded.length ? seeded : [{ field: 'contract_number', op: 'contains', value: '' }]
+  })
   const [reason, setReason] = useState(initial?.reason ?? '')
   const [days, setDays] = useState<number>(initial?.expiresInDays ?? 0)
 
-  const codeOptions = EXCEPTION_CODE_LIST.filter((c) => !category || EXCEPTION_CODES[c].category === category)
+  const setCondition = (i: number, patch: Partial<QuietRuleCondition>) =>
+    setConditions((cs) => cs.map((c, j) => (j === i ? { ...c, ...patch } : c)))
+  const addCondition = () => setConditions((cs) => [...cs, { field: 'manufacturer', op: 'eq', value: '' }])
+  const removeCondition = (i: number) => setConditions((cs) => cs.filter((_, j) => j !== i))
+
   const draft: QuietRuleDraft = {
     name,
-    category: category || undefined,
-    reasonCode: reasonCode || undefined,
-    manufacturer: manufacturer.trim() || undefined,
-    ndc: ndc.trim() || undefined,
+    conditions,
     reason,
     expiresInDays: days || undefined,
   }
-  const hasCriteria = Boolean(draft.category || draft.reasonCode || draft.manufacturer || draft.ndc)
+  const incomplete = conditions.some((c) => {
+    const op = opsForField(c.field).find((o) => o.op === c.op)
+    return !c.field || !c.op || (op?.needsValue && !(c.value ?? '').trim())
+  })
+  const hasCriteria = conditions.length > 0 && !incomplete
   const preview = useMemo(() => {
     if (!hasCriteria) return 0
     const probe: QuietRule = { id: 'probe', enabled: true, createdBy: '', createdAt: '', matchCount: 0, ...draft }
     return exceptions.filter((l) => !l.isQuieted && ruleMatches(probe, l)).length
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exceptions, hasCriteria, category, reasonCode, manufacturer, ndc])
+  }, [exceptions, hasCriteria, conditions])
 
   const valid = name.trim() && reason.trim() && hasCriteria
 
@@ -199,48 +205,91 @@ export function RuleDialog({
           <span className="panel-title">Rule name</span>
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Pfizer future-dated 845 lines" maxLength={80} required />
         </label>
-        <label className="space-y-1">
-          <span className="panel-title">845 queue</span>
-          <select
-            className="input"
-            value={category}
-            onChange={(e) => {
-              setCategory(e.target.value as ExceptionCategory | '')
-              setReasonCode('')
-            }}
-          >
-            <option value="">Any queue</option>
-            {(Object.keys(CATEGORY_LABELS) as ExceptionCategory[]).map((c) => (
-              <option key={c} value={c}>
-                {CATEGORY_LABELS[c]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="space-y-1">
-          <span className="panel-title">Exception code</span>
-          <select className="input" value={reasonCode} onChange={(e) => setReasonCode(e.target.value as ExceptionCode | '')}>
-            <option value="">Any code</option>
-            {codeOptions.map((c) => (
-              <option key={c} value={c}>
-                {c} - {EXCEPTION_CODES[c].label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="space-y-1">
-          <span className="panel-title">Manufacturer</span>
-          <input className="input" list="rule-mfrs" value={manufacturer} onChange={(e) => setManufacturer(e.target.value)} placeholder="Any manufacturer" />
-          <datalist id="rule-mfrs">
-            {manufacturers.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
-        </label>
-        <label className="space-y-1">
-          <span className="panel-title">NDC (pricing lines)</span>
-          <input className="input font-mono" value={ndc} onChange={(e) => setNdc(e.target.value)} placeholder="Any NDC, e.g. 00074-0554-02" />
-        </label>
+        <div className="space-y-1.5 md:col-span-2">
+          <div className="flex items-center justify-between">
+            <span className="panel-title">Match conditions (all must match)</span>
+            <button type="button" className="btn !py-1" onClick={addCondition}>
+              <Plus size={12} /> Add condition
+            </button>
+          </div>
+          <div className="space-y-1.5">
+            {conditions.map((c, i) => {
+              const meta = RULE_FIELDS.find((f) => f.field === c.field)
+              const ops = opsForField(c.field)
+              const currentOp = ops.find((o) => o.op === c.op) ?? ops[0]
+              const datalist =
+                c.field === 'reason_code'
+                  ? EXCEPTION_CODE_LIST
+                  : meta?.values
+                    ? meta.values
+                    : c.field === 'manufacturer'
+                      ? manufacturers
+                      : undefined
+              return (
+                <div key={i} className="grid grid-cols-1 items-center gap-1.5 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.3fr)_auto]">
+                  <select
+                    className="input"
+                    value={c.field}
+                    onChange={(e) => {
+                      const f = e.target.value as RuleField
+                      setCondition(i, { field: f, op: opsForField(f)[0].op, value: '' })
+                    }}
+                    aria-label={`Condition ${i + 1} field`}
+                  >
+                    {RULE_FIELDS.map((f) => (
+                      <option key={f.field} value={f.field}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    className="input"
+                    value={c.op}
+                    onChange={(e) => setCondition(i, { op: e.target.value as RuleOp })}
+                    aria-label={`Condition ${i + 1} operator`}
+                  >
+                    {ops.map((o) => (
+                      <option key={o.op} value={o.op}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    className="input"
+                    list={datalist ? `rule-val-${i}` : undefined}
+                    value={c.value ?? ''}
+                    disabled={!currentOp.needsValue}
+                    onChange={(e) => setCondition(i, { value: e.target.value })}
+                    placeholder={currentOp.needsValue ? 'Value, e.g. Cardinal' : '—'}
+                    aria-label={`Condition ${i + 1} value`}
+                  />
+                  {datalist && (
+                    <datalist id={`rule-val-${i}`}>
+                      {datalist.map((v) => (
+                        <option key={v} value={v} />
+                      ))}
+                    </datalist>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-danger !p-1.5"
+                    onClick={() => removeCondition(i)}
+                    disabled={conditions.length <= 1}
+                    aria-label={`Remove condition ${i + 1}`}
+                    title="Remove condition"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+          <div className="text-[11px] text-slate-500">
+            Every condition must match (AND). Text matching is case-insensitive; NDC ignores dashes. Example:{' '}
+            <span className="text-slate-300">Contract # contains “Cardinal” AND Manufacturer ≠ “JNJ”</span> quiets those lines for every manufacturer
+            except JNJ.
+          </div>
+        </div>
         <div className="space-y-1.5 md:col-span-2">
           <div className="panel-title">Quiet reason (required)</div>
           <ReasonPicker value={reason} onChange={setReason} />

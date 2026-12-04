@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, BellOff, Bell, Download, Keyboard, VolumeX } from 'lucide-react'
+import { ArrowDown, ArrowUp, BellOff, Bell, Download, Keyboard, Search, VolumeX, X } from 'lucide-react'
 import type { Edi845ExceptionLine, ExceptionCategory, ExceptionCode, QuietDraft, QuietRule, QuietRuleDraft } from '../types'
 import type { Permissions } from '../auth/roles'
 import { CATEGORY_LABELS, EXCEPTION_CODES, SEVERITY_RANK } from '../lib/labels'
@@ -18,7 +18,6 @@ interface Props {
   exceptions: Edi845ExceptionLine[]
   totalCounts?: { pricing: number; roster: number; quieted: number }
   rules: QuietRule[]
-  query: string
   showQuieted: boolean
   perms: Permissions
   /** Handlers resolve true on success (they surface their own error toasts). */
@@ -50,8 +49,9 @@ function isTyping(t: EventTarget | null): boolean {
 }
 
 export function ExceptionWorkbench(p: Props) {
-  const { exceptions, rules, query, showQuieted, perms } = p
+  const { exceptions, rules, showQuieted, perms } = p
   const [view, setView] = useState<View>('PRICING_845')
+  const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [focusId, setFocusId] = useState<string | null>(null)
   const [codeFilter, setCodeFilter] = useState<ExceptionCode | null>(null)
@@ -317,8 +317,26 @@ export function ExceptionWorkbench(p: Props) {
         {tabBtn('ROSTERING_845', 'Rostering 845 Exceptions', counts.roster, '2')}
         {tabBtn('QUIETED', 'Quieted Lines', counts.quieted, '3')}
         {tabBtn('RULES', 'Quiet Rules', rules.length, '4')}
+        {view !== 'RULES' && (
+        <div className="relative ml-auto w-64 py-1.5">
+          <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
+          <input
+            className="input !pl-8 !pr-7"
+            placeholder="Search exceptions — contract, NDC, manufacturer…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && (setQuery(''), e.currentTarget.blur())}
+            aria-label="Search exceptions"
+          />
+          {query && (
+            <button className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-100" onClick={() => setQuery('')} aria-label="Clear search">
+              <X size={13} />
+            </button>
+          )}
+        </div>
+        )}
         {isCapped && (
-          <span className="ml-auto px-2 text-[11px] text-slate-500">
+          <span className="px-2 text-[11px] text-slate-500">
             Loaded top {exceptions.length.toLocaleString()} of {totalOpen.toLocaleString()} (HIGH &amp; MEDIUM first) — use Query Center to search all
           </span>
         )}
@@ -508,7 +526,7 @@ export function ExceptionWorkbench(p: Props) {
                               <div className="max-w-[220px] truncate text-[10.5px] text-slate-500">
                                 {l.sapProductNumber ? (
                                   <>
-                                    SAP # <span className="font-mono text-slate-300">{l.sapProductNumber}</span>
+                                    SAP # <span className="font-mono text-slate-300">{l.sapProductNumber.replace(/^0+/, '') || l.sapProductNumber}</span>
                                     {l.itemDescription ? <> · {l.itemDescription}</> : null}
                                   </>
                                 ) : (

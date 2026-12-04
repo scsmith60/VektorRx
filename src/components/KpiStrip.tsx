@@ -1,13 +1,12 @@
 import type { ReactNode } from 'react'
-import { AlertTriangle, ChevronRight, FileWarning, GitCompareArrows, Inbox, Layers, VolumeX } from 'lucide-react'
-import type { ComparisonIssue, DashboardSnapshot } from '../types'
+import { AlertTriangle, ChevronRight, FileWarning, Inbox, Layers, VolumeX } from 'lucide-react'
+import type { DashboardSnapshot } from '../types'
 import type { MainTab } from '../services/storage'
 import { fmtInt, fmtPct } from '../lib/format'
 
 function fmtHours(h: number): string {
   return h < 1 ? `${Math.max(1, Math.round(h * 60))}m` : h < 48 ? `${Math.round(h)}h` : `${Math.round(h / 24)}d`
 }
-import { ISSUE_LABELS } from '../lib/labels'
 import { Badge, ProgressBar } from './ui'
 import { cx } from './uiUtils'
 
@@ -80,14 +79,11 @@ interface Props {
 
 export function KpiStrip({ snapshot: s, activeCounts, onNavigate, onOpenEmails }: Props) {
   const { email, edi845 } = s
-  const issueCounts = new Map<ComparisonIssue, number>()
-  for (const r of s.comparison) for (const i of r.issues) issueCounts.set(i, (issueCounts.get(i) ?? 0) + 1)
-  const rowsWithIssues = s.comparison.filter((r) => r.issues.length).length
   const unstaged = s.unloadedContracts.filter((c) => c.stagingStatus === 'NOT_STAGED')
   const unloadedLines = s.unloadedContracts.reduce((n, c) => n + c.lineCount, 0)
 
   return (
-    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
       <Card icon={<Inbox size={14} />} title="Inbox / Emails" onClick={onOpenEmails}>
         <Big value={`${fmtInt(email.resolved)} / ${fmtInt(email.received)}`} sub="taken care of" />
         <ProgressBar value={email.resolutionRate} tone={email.resolutionRate >= 0.9 ? 'emerald' : 'cyan'} />
@@ -156,20 +152,6 @@ export function KpiStrip({ snapshot: s, activeCounts, onNavigate, onOpenEmails }
           ))}
           {!s.unloadedContracts.length && <li className="text-[11px] text-slate-500">All contracts posted.</li>}
         </ul>
-      </Card>
-
-      <Card icon={<GitCompareArrows size={14} />} title="845 vs SAP Reconciliation" accent="violet" onClick={() => onNavigate('reconciliation')}>
-        <Big value={fmtInt(rowsWithIssues)} sub={`of ${fmtInt(s.comparison.length)} compared have deltas`} />
-        <div className="flex flex-wrap gap-1.5">
-          {[...issueCounts.entries()]
-            .sort((a, b) => b[1] - a[1])
-            .map(([issue, count]) => (
-              <Badge key={issue} tone={issue === 'MISSING_IN_SAP' || issue === 'MISSING_DEA_HIN' ? 'rose' : 'violet'}>
-                {count} {ISSUE_LABELS[issue]}
-              </Badge>
-            ))}
-          {!issueCounts.size && <Badge tone="emerald">Fully reconciled</Badge>}
-        </div>
       </Card>
 
       <Card icon={<VolumeX size={14} />} title="845 Exceptions" accent="rose" onClick={() => onNavigate('exceptions')}>

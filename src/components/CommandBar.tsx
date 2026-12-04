@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
-import { AlertTriangle, Check, ChevronDown, KeyRound, Loader2, LogOut, Moon, RefreshCw, Search, Sun, X } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { AlertTriangle, Check, ChevronDown, KeyRound, Loader2, LogOut, Moon, RefreshCw, Sun } from 'lucide-react'
 import type { AppUser, SyncStatus, Timeframe } from '../types'
 import type { Permissions } from '../auth/roles'
 import { ROLE_LABELS } from '../auth/roles'
@@ -14,9 +14,6 @@ interface Props {
   onTimeframe: (t: Timeframe) => void
   showQuieted: boolean
   onShowQuieted: (v: boolean) => void
-  query: string
-  onQuery: (q: string) => void
-  searchRef: RefObject<HTMLInputElement | null>
   sync?: SyncStatus
   mode?: 'SUPABASE' | 'DEMO'
   refreshing: boolean
@@ -46,7 +43,7 @@ const SYNC_NOTICE: Partial<Record<SyncStatus['state'], { title: string; tone: st
   ERROR: { title: 'The last refresh failed', tone: 'border-rose-500/40 bg-rose-500/10 text-rose-200' },
 }
 
-export function CommandBar({ searchRef, ...p }: Props) {
+export function CommandBar({ ...p }: Props) {
   const [, tick] = useState(0)
   const [profileOpen, setProfileOpen] = useState(false)
   const [passwordOpen, setPasswordOpen] = useState(false)
@@ -202,25 +199,7 @@ export function CommandBar({ searchRef, ...p }: Props) {
       </div>
 
       <div className="flex flex-wrap items-center gap-3 border-t border-obsidian-700/60 px-4 py-2">
-        <div className="relative min-w-[260px] flex-1 md:max-w-xl">
-          <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
-          <input
-            ref={searchRef}
-            className="input !pl-8 !pr-14"
-            placeholder="Search Contract #, NDC, DEA / HIN, Manufacturer, Exception Code…"
-            value={p.query}
-            onChange={(e) => p.onQuery(e.target.value)}
-            onKeyDown={(e) => e.key === 'Escape' && (p.onQuery(''), e.currentTarget.blur())}
-            aria-label="Global search"
-          />
-          {p.query ? (
-            <button className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-100" onClick={() => p.onQuery('')} aria-label="Clear search">
-              <X size={13} />
-            </button>
-          ) : (
-            <span className="kbd absolute right-2 top-1/2 -translate-y-1/2">/</span>
-          )}
-        </div>
+        {/* Search lives inside the table it filters — see ExceptionWorkbench / UnloadedContracts / EmailDrilldown. */}
         <Segmented
           label="Exception visibility"
           value={p.showQuieted ? 'ALL' : 'ACTIVE'}

@@ -24,6 +24,7 @@ import type {
   QueryRequest,
   QueryResult,
   QuietRule,
+  QuietRuleCondition,
   Severity,
   StagingAction,
   StagingAuditRecord,
@@ -36,6 +37,7 @@ import type {
 import { DEFAULT_SCHEDULE } from '../lib/schedule'
 import { evaluateSync } from '../lib/syncHealth'
 import { buildExpirySummary } from '../lib/expiry'
+import { deriveConditions } from '../lib/quiet'
 import { isoDay } from '../lib/dates'
 import { requireSupabase } from '../lib/supabase'
 import { assertQueryTable, type DataSource, type RawData } from './sources'
@@ -197,6 +199,9 @@ const mapRule = (r: Row): QuietRule => ({
   category: os(r.category) as ExceptionCategory | undefined,
   manufacturer: os(r.manufacturer),
   ndc: os(r.ndc),
+  conditions: Array.isArray(r.conditions)
+    ? (r.conditions as QuietRuleCondition[]).filter((c) => c && typeof c.field === 'string' && typeof c.op === 'string')
+    : undefined,
   reason: s(r.reason),
   expiresInDays: on(r.expires_in_days),
   enabled: Boolean(r.enabled),
@@ -364,6 +369,9 @@ export const supabaseSource: DataSource = {
 
   async createRule(draft, actor) {
     const sb = requireSupabase()
+    // General conditions (0028) are the primary shape; legacy fields are written too for the
+    // one-click "also auto-quiet future" path so the server trigger ANDs both.
+    const conditions = deriveConditions(draft)
     const { data, error } = await sb
       .from('quiet_rules')
       .insert({
@@ -372,6 +380,7 @@ export const supabaseSource: DataSource = {
         category: draft.category ?? null,
         manufacturer: draft.manufacturer ?? null,
         ndc: draft.ndc ?? null,
+        conditions,
         reason: draft.reason,
         expires_in_days: draft.expiresInDays ?? null,
         enabled: true,
@@ -382,6 +391,12 @@ export const supabaseSource: DataSource = {
     fail(error)
     const rule = mapRule(data as Row)
     // Back-apply to existing active lines. New lines are quieted by the DB trigger on insert.
+    // The RPC evaluates arbitrary conditions server-side (migration 0028); fall back to the
+    // legacy filtered update for fixed-field rules when the RPC is not deployed yet.
+    const rpc = await sb.rpc('apply_quiet_rule', { p_rule_id: rule.id })
+    if (!rpc.error) {
+      return { rule, matched: typeof rpc.data === 'number' ? rpc.data : 0 }
+    }
     let q = sb
       .from('edi845_exceptions')
       .update(
