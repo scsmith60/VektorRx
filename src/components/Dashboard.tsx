@@ -245,9 +245,9 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
                 : 'reactivated'
       const label = action !== 'STAGE_FOR_LOAD' && trimmed ? `${base} (${trimmed})` : base
       notify('ok', `${contractNumber} ${label}`)
-      scheduleBackgroundRefresh()
       try {
         await stageUnloadedContract(contractNumber, action, user, reason, manufacturer)
+        scheduleBackgroundRefresh()
       } catch (e) {
         // Roll the optimistic edit back so the row shows the server truth again.
         if (prev) {
