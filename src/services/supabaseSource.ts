@@ -307,7 +307,8 @@ export const supabaseSource: DataSource = {
         .order('received_at', { ascending: false })
         .limit(1000),
       sb.rpc('vektorrx_exception_counts', { p_since: sinceIso, p_today: today }),
-      fetchAll((a, b) => sb.from('unloaded_contracts').select('*').gte('detected_at', sinceIso).order('contract_number').range(a, b)),
+      // Open worklist: always load all currently-missing contracts regardless of Today/Week/YTD so nothing vanishes at midnight.
+      fetchAll((a, b) => sb.from('unloaded_contracts').select('*').order('contract_number').range(a, b)),
       fetchAll((a, b) => sb.from('edi_sap_comparison').select('*').gte('edi_received_at', sinceIso).order('id').range(a, b)),
       fetchAll((a, b) => sb.from('quiet_rules').select('*').order('created_at').range(a, b)),
       loadSync(),

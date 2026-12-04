@@ -59,7 +59,8 @@ export async function fetchDashboardSnapshot(timeframe: Timeframe): Promise<Dash
       .filter((m) => new Date(m.movedAt).getTime() >= sinceMs)
       .sort((a, b) => a.movedAt.localeCompare(b.movedAt)),
     edi845: buildEdiStats(raw.dailyStats, timeframe, now),
-    unloadedContracts: raw.unloadedContracts.filter((c) => new Date(c.detectedAt).getTime() >= sinceMs),
+    // Open worklist: show all contracts currently missing from SAP regardless of Today / This Week / YTD.
+    unloadedContracts: raw.unloadedContracts,
     comparison: raw.comparison.filter((c) => new Date(c.ediReceivedAt).getTime() >= sinceMs),
     exceptions,
     exceptionCounts: raw.exceptionCounts,
