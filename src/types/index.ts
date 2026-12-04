@@ -508,6 +508,8 @@ export interface QueryResult {
   mode: 'SUPABASE' | 'DEMO'
 }
 
+export type EdiLookupSort = 'type' | 'sap' | 'contract' | 'customer' | 'sapMatch' | 'ndc' | 'effective' | 'received'
+
 export interface EdiLookupParams {
   kind: 'ALL' | 'PRICING' | 'ROSTER'
   contract?: string
@@ -518,6 +520,8 @@ export interface EdiLookupParams {
   manufacturer?: string
   sinceDays: number
   limit: number
+  sortBy?: EdiLookupSort
+  sortDir?: 'asc' | 'desc'
 }
 
 export interface EdiLookupRow {

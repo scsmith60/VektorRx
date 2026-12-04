@@ -253,11 +253,32 @@ export const demoSource: DataSource = {
         if (manufacturerTerm && !hayMfr.includes(manufacturerTerm)) return false
         return hits.length ? hits.some(Boolean) : true
       })
-      .slice(0, params.limit)
+    const demoDir = params.sortDir === 'asc' ? 1 : -1
+    const demoKey = (l: (typeof lines)[number]): string => {
+      switch (params.sortBy) {
+        case 'type': return l.category === 'PRICING_845' ? 'PRICING' : 'ROSTER'
+        case 'sap': return 'NO'
+        case 'contract': return `${l.contractNumber} ${l.manufacturer}`.toLowerCase()
+        case 'customer': return `${l.customerName ?? ''} ${l.hin ?? l.deaNumber ?? ''}`.toLowerCase()
+        case 'sapMatch': return (l.customerName ?? '').toLowerCase()
+        case 'ndc': return l.ndc ?? ''
+        case 'effective': return l.effectiveDate ?? ''
+        case 'received': return l.receivedAt ?? ''
+        default: return l.receivedAt ?? ''
+      }
+    }
+    lines.sort((a, b) => {
+      const av = demoKey(a)
+      const bv = demoKey(b)
+      const c = av < bv ? -1 : av > bv ? 1 : 0
+      if (c !== 0) return c * demoDir
+      return a.receivedAt < b.receivedAt ? 1 : a.receivedAt > b.receivedAt ? -1 : 0
+    })
+    const demoLimited = lines.slice(0, params.limit)
     const demoPartyExact = (code: string | null) => !!code && partyCodes.some((t) => code.toLowerCase().trim() === t)
     const demoPartyFuzzy = (code: string | null) => !!code && !demoPartyExact(code) && partyCodes.some((t) => code!.toLowerCase().includes(t))
     return {
-      rows: lines.map((l) => ({
+      rows: demoLimited.map((l) => ({
         kind: l.category === 'PRICING_845' ? 'PRICING' : 'ROSTER',
         createdAt: l.receivedAt,
         contractNumber: l.contractNumber,
@@ -305,7 +326,7 @@ export const demoSource: DataSource = {
           return partyCodes.length ? ('DIFFERENT' as const) : ('NONE' as const)
         })(),
       })),
-      rowCount: lines.length,
+      rowCount: demoLimited.length,
       elapsedMs: 300,
     }
   },

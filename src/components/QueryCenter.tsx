@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Database, Download, Loader2, Play, Plus, Search, X } from 'lucide-react'
-import type { AppUser, EdiLookupParams, EdiLookupResult, QueryFilter, QueryOperator, QueryRequest, QueryResult } from '../types'
+import type { AppUser, EdiLookupParams, EdiLookupResult, EdiLookupRow, EdiLookupSort, QueryFilter, QueryOperator, QueryRequest, QueryResult } from '../types'
 import { runLiveEdiLookup, runQuery, queryColumns } from '../services/vektorRxApi'
 import { QUERY_LIMITS, QUERY_TABLES, type QueryTable } from '../services/sources'
 import { downloadCsv, fmtMoney } from '../lib/format'
@@ -73,6 +73,32 @@ function isExpiredRow(r: { expirationDate?: string | null }): boolean {
   return exp < today
 }
 
+/** Client-side sort key for a live row (instant header toggle on the returned TOP-N batch). */
+function sortKey(r: EdiLookupRow, key: EdiLookupSort): string {
+  switch (key) {
+    case 'type': return r.kind
+    case 'sap': return r.sapEligible
+    case 'contract': return `${r.contractNumber} ${r.manufacturer}`.toLowerCase()
+    case 'customer': return `${r.partyName ?? ''} ${r.partyCode ?? ''}`.toLowerCase()
+    case 'sapMatch': return `${r.sapCustomerName ?? ''} ${r.sapCustomerAccount ?? ''}`.toLowerCase()
+    case 'ndc': return r.ndc ?? ''
+    case 'effective': return r.effectiveDate ?? ''
+    case 'received': return r.createdAt ?? ''
+    default: return ''
+  }
+}
+
+function sortRows(rows: EdiLookupRow[], key: EdiLookupSort, dir: 'asc' | 'desc'): EdiLookupRow[] {
+  const mult = dir === 'asc' ? 1 : -1
+  return [...rows].sort((a, b) => {
+    const av = sortKey(a, key)
+    const bv = sortKey(b, key)
+    const c = av < bv ? -1 : av > bv ? 1 : 0
+    if (c !== 0) return c * mult
+    return (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0)
+  })
+}
+
 export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor: AppUser }) {
   const [pane, setPane] = useState<'tables' | 'live'>('live')
   const [table, setTable] = useState<QueryTable>('edi845_exceptions')
@@ -98,6 +124,31 @@ export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor:
   const [liveError, setLiveError] = useState<string | null>(null)
   const [liveResult, setLiveResult] = useState<EdiLookupResult | null>(null)
   const [hideExpired, setHideExpired] = useState(false)
+  const [liveSort, setLiveSort] = useState<{ key: EdiLookupSort; dir: 'asc' | 'desc' }>({ key: 'received', dir: 'desc' })
+
+  const toggleSort = (key: EdiLookupSort) => {
+    setLiveSort((s) => {
+      if (s.key === key) return { key, dir: s.dir === 'asc' ? 'desc' : 'asc' }
+      return { key, dir: key === 'received' || key === 'effective' ? 'desc' : 'asc' }
+    })
+  }
+
+  const SortHead = ({ sortKey: k, label, className }: { sortKey: EdiLookupSort; label: string; className?: string }) => {
+    const active = liveSort.key === k
+    return (
+      <th className={`th ${className ?? ''}`}>
+        <button
+          type="button"
+          onClick={() => toggleSort(k)}
+          className="inline-flex items-center gap-1 font-semibold uppercase tracking-wide hover:text-vx-300"
+          title={`Sort by ${label} ${active && liveSort.dir === 'asc' ? '(desc)' : '(asc/desc)'}`}
+        >
+          {label}
+          <span className="text-[9px] text-vx-400">{active ? (liveSort.dir === 'asc' ? '▲' : '▼') : '↕'}</span>
+        </button>
+      </th>
+    )
+  }
 
   const columns = queryColumns(table)
 
@@ -135,6 +186,8 @@ export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor:
           manufacturer: liveManufacturer.trim() || undefined,
           sinceDays: liveDays,
           limit: liveLimit,
+          sortBy: liveSort.key,
+          sortDir: liveSort.dir,
         },
         actor,
       )
@@ -319,7 +372,17 @@ export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor:
                   type="button"
                   className="btn"
                   disabled={!liveResult.rows.length}
-                  onClick={() => downloadCsv('vektorrx-live-edi845.csv', liveCsvCols, liveResult.rows as unknown as Record<string, unknown>[])}
+                  onClick={() =>
+                    downloadCsv(
+                      'vektorrx-live-edi845.csv',
+                      liveCsvCols,
+                      sortRows(
+                        liveResult.rows.filter((r) => !hideExpired || !isExpiredRow(r)),
+                        liveSort.key,
+                        liveSort.dir,
+                      ) as unknown as Record<string, unknown>[],
+                    )
+                  }
                 >
                   <Download size={13} /> CSV
                 </button>
@@ -370,20 +433,22 @@ export function QueryCenter({ mode, actor }: { mode: 'SUPABASE' | 'DEMO'; actor:
                   <table className="w-full border-collapse">
                     <thead>
                       <tr>
-                        <th className="th">Type</th>
-                        <th className="th">SAP</th>
-                        <th className="th">Contract / Mfr</th>
-                        <th className="th">Customer / Address (EDI)</th>
-                        <th className="th">SAP Match</th>
-                        <th className="th">NDC / Price</th>
-                        <th className="th">Effective</th>
-                        <th className="th">Received</th>
+                        <SortHead sortKey="type" label="Type" />
+                        <SortHead sortKey="sap" label="SAP" />
+                        <SortHead sortKey="contract" label="Contract / Mfr" />
+                        <SortHead sortKey="customer" label="Customer / Address (EDI)" />
+                        <SortHead sortKey="sapMatch" label="SAP Match" />
+                        <SortHead sortKey="ndc" label="NDC / Price" />
+                        <SortHead sortKey="effective" label="Effective" />
+                        <SortHead sortKey="received" label="Received" />
                       </tr>
                     </thead>
                     <tbody>
-                      {liveResult.rows
-                        .filter((r) => !hideExpired || !isExpiredRow(r))
-                        .map((r, i) => (
+                      {sortRows(
+                        liveResult.rows.filter((r) => !hideExpired || !isExpiredRow(r)),
+                        liveSort.key,
+                        liveSort.dir,
+                      ).map((r, i) => (
                         <tr key={i} className={`hover:bg-obsidian-700/50 ${isExpiredRow(r) ? 'opacity-55' : ''}`}>
                           <td className="td">
                             <Badge tone={r.kind === 'PRICING' ? 'cyan' : 'violet'}>{r.kind}</Badge>
