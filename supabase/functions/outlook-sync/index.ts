@@ -20,6 +20,12 @@
 // stamps archived_at, and appends email_movements rows. The flow stays "dumb" - it only
 // reports "message X is in folder Y right now"; re-posting the same state is a no-op.
 //
+// After an Inbox batch, the function also sweeps: any item still OPEN + in the Inbox that
+// was NOT in the batch is resolved as "left the inbox" (migration 0029). The flow can never
+// report deletions or moves to unpolled folders, so without the sweep those rows stay OPEN
+// forever. The 24h age gate keeps brand-new mail safe from the flow's Top-50 cap false
+// positive (a message past the cap looks identical to a deleted one).
+//
 // Body: { folder: string, messages: [{ id, subject, from?, receivedDateTime, lastModifiedDateTime? }] }
 // Auth: header `x-sync-secret: <OUTLOOK_SYNC_SECRET>` (a generated secret, NOT a password).
 // =====================================================================================
@@ -32,6 +38,9 @@ const cors = {
 }
 
 const CATEGORIES = ['EDI_845_DROP', 'CONTRACT_AMENDMENT', 'ROSTER_REQUEST', 'PRICING_INQUIRY', 'PORTAL_NOTICE'] as const
+
+/** Sweep guard rail (migration 0029): only Inbox items older than this are auto-resolved when missing from a batch. */
+const SWEEP_MIN_AGE_HOURS = 24
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
@@ -74,6 +83,7 @@ Deno.serve(async (req) => {
 
   let synced = 0
   const errors: string[] = []
+  const batchIds: string[] = []
   for (const raw of messages.slice(0, 200)) {
     const m = raw as Record<string, unknown>
     // Tolerant of both shapes: a Graph-shaped message (Flow's raw Get-emails output)
@@ -88,6 +98,8 @@ Deno.serve(async (req) => {
       errors.push(`skipped: ${id || '(no id)'}`)
       continue
     }
+    // Reported present in this folder's snapshot - never sweep these.
+    batchIds.push(id)
     const contractMatch = subject.toUpperCase().match(/[A-Z]{2,4}-\d{4}-\d{3,4}/)
     const { error } = await admin.rpc('apply_email_delta', {
       p_id: id,
@@ -106,12 +118,24 @@ Deno.serve(async (req) => {
     else synced++
   }
 
+  // Inbox batch applied: resolve anything OPEN + still in the Inbox that this batch did not
+  // see (deleted, or moved to a folder the flow doesn't poll). 24h age gate inside the DB.
+  let swept: number | null = null
+  if (folder === 'Inbox') {
+    const { data, error: sweepError } = await admin.rpc('sweep_missing_inbox', {
+      p_seen_ids: batchIds,
+      p_min_age_hours: SWEEP_MIN_AGE_HOURS,
+    })
+    if (sweepError) errors.push(`sweep: ${sweepError.message}`)
+    else swept = typeof data === 'number' ? data : 0
+  }
+
   await admin.from('agent_heartbeats').upsert({
     agent: 'outlook-flow',
     last_seen: new Date().toISOString(),
     status: errors.length ? 'ERROR' : 'OK',
-    message: `${synced} message(s) synced from ${folder}${errors.length ? `; ${errors.length} error(s)` : ''}`,
+    message: `${synced} message(s) synced from ${folder}${swept !== null && swept > 0 ? `; ${swept} swept (left Inbox)` : ''}${errors.length ? `; ${errors.length} error(s)` : ''}`,
   })
 
-  return json({ synced, folder, errors: errors.slice(0, 20) }, errors.length === synced ? 207 : 200)
+  return json({ synced, folder, swept, errors: errors.slice(0, 20) }, errors.length === synced ? 207 : 200)
 })
