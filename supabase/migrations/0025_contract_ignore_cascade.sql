@@ -7,6 +7,11 @@
 --   * Backfills any contracts ALREADY marked IGNORED so their open exception lines quiet now.
 -- Idempotent; safe to re-run. Run in the Supabase Dashboard SQL Editor (after 0024).
 
+-- Partial index so contract-ignore cascade is an instant index seek even at 1M+ rows.
+create index if not exists edi845_exceptions_open_contract_idx
+  on public.edi845_exceptions (contract_number)
+  where resolved_at is null and not is_quieted;
+
 create or replace function public.unloaded_contracts_guard()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare

@@ -51,14 +51,24 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
 
   const { snapshot, loading, refreshing, error, refresh, patch } = useDashboard(prefs.timeframe, true)
 
-  // Background refresh debounced so rapid clicks don't queue full dashboard reloads behind each other.
+  // Background refresh debounced so rapid clicks don't fire heavy dashboard reloads while writes are in flight.
   const bgRefreshTimer = useRef<number | null>(null)
+  const stageQueue = useRef<Promise<void>>(Promise.resolve())
+  const stagePending = useRef(0)
+  const cancelBackgroundRefresh = useCallback(() => {
+    if (bgRefreshTimer.current) {
+      window.clearTimeout(bgRefreshTimer.current)
+      bgRefreshTimer.current = null
+    }
+  }, [])
   const scheduleBackgroundRefresh = useCallback(() => {
-    if (bgRefreshTimer.current) window.clearTimeout(bgRefreshTimer.current)
+    cancelBackgroundRefresh()
     bgRefreshTimer.current = window.setTimeout(() => {
-      void refresh({ silent: true })
-    }, 1200)
-  }, [refresh])
+      bgRefreshTimer.current = null
+      if (stagePending.current === 0) void refresh({ silent: true })
+    }, 5000)
+  }, [cancelBackgroundRefresh, refresh])
+  useEffect(() => () => cancelBackgroundRefresh(), [cancelBackgroundRefresh])
 
   const updatePrefs = useCallback((p: Partial<UiPrefs>) => {
     setPrefs((cur) => {
@@ -245,22 +255,30 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
                 : 'reactivated'
       const label = action !== 'STAGE_FOR_LOAD' && trimmed ? `${base} (${trimmed})` : base
       notify('ok', `${contractNumber} ${label}`)
-      try {
-        await stageUnloadedContract(contractNumber, action, user, reason, manufacturer)
-        scheduleBackgroundRefresh()
-      } catch (e) {
-        // Roll the optimistic edit back so the row shows the server truth again.
-        if (prev) {
-          patch((s) => ({
-            ...s,
-            unloadedContracts: s.unloadedContracts.map((c) => (c.contractNumber === contractNumber && sameRow(c.manufacturer) ? prev : c)),
-          }))
+      // Serialize writes one-at-a-time so rapid clicks never contend with each other or with a
+      // heavy background dashboard reload on Supabase. UI stays instant; one refresh runs 5s after the last click.
+      cancelBackgroundRefresh()
+      stagePending.current += 1
+      stageQueue.current = stageQueue.current.then(async () => {
+        try {
+          await stageUnloadedContract(contractNumber, action, user, reason, manufacturer)
+        } catch (e) {
+          // Roll the optimistic edit back so the row shows the server truth again.
+          if (prev) {
+            patch((s) => ({
+              ...s,
+              unloadedContracts: s.unloadedContracts.map((c) => (c.contractNumber === contractNumber && sameRow(c.manufacturer) ? prev : c)),
+            }))
+          }
+          notify('error', e instanceof Error ? e.message : 'Staging failed')
+        } finally {
+          stagePending.current = Math.max(0, stagePending.current - 1)
+          if (stagePending.current === 0) scheduleBackgroundRefresh()
         }
-        notify('error', e instanceof Error ? e.message : 'Staging failed')
-        scheduleBackgroundRefresh()
-      }
+      })
+      await stageQueue.current
     },
-    [snapshot, user, patch, notify, scheduleBackgroundRefresh],
+    [snapshot, user, patch, notify, cancelBackgroundRefresh, scheduleBackgroundRefresh],
   )
 
   const handleSync = useCallback(async () => {
