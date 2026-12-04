@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Check, Eye, EyeOff, HelpCircle, History, Loader2, PauseCircle, RotateCcw } from 'lucide-react'
+import { Check, Clock, Eye, EyeOff, HelpCircle, Loader2, PauseCircle, RotateCcw } from 'lucide-react'
 import type { StagingAction, StagingAuditRecord, StagingStatus, UnloadedContractRecord } from '../types'
 import { contractHaystack, fmtInt, matchesQuery } from '../lib/format'
 import { formatDate, formatDateTime, relativeTime } from '../lib/dates'
@@ -77,6 +77,7 @@ const ACTION_LABEL: Record<string, string> = {
   REQUEST_INFO: 'Info requested',
   IGNORE: 'Ignored',
   REACTIVATE: 'Reactivated',
+  AUTO_LOADED: 'Closed — loaded in SAP',
 }
 
 type SortKey = 'contract' | 'mfr' | 'effective' | 'lines' | 'source' | 'sap' | 'detected' | 'staging' | 'action'
@@ -111,7 +112,7 @@ interface Props {
   contracts: UnloadedContractRecord[]
   query: string
   canStage: boolean
-  onStage: (contractNumber: string, action: StagingAction, reason?: string) => void
+  onStage: (contractNumber: string, action: StagingAction, reason?: string, manufacturer?: string) => void
 }
 
 export function UnloadedContracts({ contracts, query, canStage, onStage }: Props) {
@@ -127,7 +128,7 @@ export function UnloadedContracts({ contracts, query, canStage, onStage }: Props
     let cancelled = false
     setHistory(null)
     setHistoryError(null)
-    listStagingAudit(historyTarget.contractNumber)
+    listStagingAudit(historyTarget.contractNumber, historyTarget.manufacturer)
       .then((r) => {
         if (!cancelled) setHistory(r)
       })
@@ -185,7 +186,7 @@ export function UnloadedContracts({ contracts, query, canStage, onStage }: Props
   const submitReason = (e: FormEvent) => {
     e.preventDefault()
     if (!reasonTarget || !reason.trim()) return
-    onStage(reasonTarget.contract.contractNumber, reasonTarget.action, reason.trim())
+    onStage(reasonTarget.contract.contractNumber, reasonTarget.action, reason.trim(), reasonTarget.contract.manufacturer)
     setReasonTarget(null)
     setReason('')
   }
@@ -249,7 +250,7 @@ export function UnloadedContracts({ contracts, query, canStage, onStage }: Props
                 const isIgnored = c.stagingStatus === 'IGNORED'
                 const newLines = isIgnored && c.ignoredLineCount !== undefined && c.lineCount > c.ignoredLineCount ? c.lineCount - c.ignoredLineCount : 0
                 return (
-                  <tr key={c.contractNumber} className="hover:bg-obsidian-700/50">
+                  <tr key={`${c.manufacturer}|${c.contractNumber}`} className="hover:bg-obsidian-700/50">
                     <td className="td font-mono font-medium text-slate-100">{c.contractNumber}</td>
                     <td className="td">
                       <div>{c.manufacturer}</div>
@@ -293,66 +294,71 @@ export function UnloadedContracts({ contracts, query, canStage, onStage }: Props
                       )}
                     </td>
                     <td className="td">
-                      <button
-                        type="button"
-                        className="btn !px-2 !py-1"
-                        onClick={() => setHistoryTarget(c)}
-                        title="Audit trail — who moved this contract, when, and why"
-                      >
-                        <History size={12} /> History
-                      </button>
-                      {isIgnored ? (
-                        <div className="mt-1 flex items-center gap-1">
-                          <button
-                            className="btn btn-primary !px-2 !py-1"
-                            disabled={!canStage}
-                            onClick={() => openReason(c, 'REACTIVATE')}
-                            title="Return this contract to the active unloaded queue (reason required, audited)"
-                          >
-                            <RotateCcw size={12} /> Reactivate
-                          </button>
+                      <div className="flex items-start gap-1.5">
+                        <div className="min-w-0 flex-1">
+                          {isIgnored ? (
+                            <div className="flex items-center gap-1">
+                              <button
+                                className="btn btn-primary !px-2 !py-1"
+                                disabled={!canStage}
+                                onClick={() => openReason(c, 'REACTIVATE')}
+                                title="Return this contract to the active unloaded queue (reason required, audited)"
+                              >
+                                <RotateCcw size={12} /> Reactivate
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  className="btn btn-primary !px-2 !py-1"
+                                  disabled={!canStage || c.stagingStatus === 'STAGED'}
+                                  onClick={() => onStage(c.contractNumber, 'STAGE_FOR_LOAD', undefined, c.manufacturer)}
+                                  title={c.suggestedAction}
+                                >
+                                  <Check size={12} /> Stage
+                                </button>
+                                <button
+                                  className="btn !px-2 !py-1"
+                                  disabled={!canStage || c.stagingStatus === 'ON_HOLD'}
+                                  onClick={() => openReason(c, 'HOLD')}
+                                  title="Hold - do not load yet (reason required, audited)"
+                                >
+                                  <PauseCircle size={12} />
+                                </button>
+                                <button
+                                  className="btn !px-2 !py-1"
+                                  disabled={!canStage || c.stagingStatus === 'INFO_REQUESTED'}
+                                  onClick={() => openReason(c, 'REQUEST_INFO')}
+                                  title="Request info from manufacturer / GPO (reason required, audited)"
+                                >
+                                  <HelpCircle size={12} />
+                                </button>
+                                <button
+                                  className="btn !px-2 !py-1"
+                                  disabled={!canStage}
+                                  onClick={() => openReason(c, 'IGNORE')}
+                                  title="Ignore contract — suppresses it on future 845 syncs (reason required, audited)"
+                                >
+                                  <EyeOff size={12} />
+                                </button>
+                              </div>
+                              <div className="mt-1 max-w-[260px] truncate text-[10.5px] text-slate-500" title={c.suggestedAction}>
+                                {c.suggestedAction}
+                              </div>
+                            </>
+                          )}
                         </div>
-                      ) : (
-                        <>
-                          <div className="flex items-center gap-1">
-                            <button
-                              className="btn btn-primary !px-2 !py-1"
-                              disabled={!canStage || c.stagingStatus === 'STAGED'}
-                              onClick={() => onStage(c.contractNumber, 'STAGE_FOR_LOAD')}
-                              title={c.suggestedAction}
-                            >
-                              <Check size={12} /> Stage
-                            </button>
-                            <button
-                              className="btn !px-2 !py-1"
-                              disabled={!canStage || c.stagingStatus === 'ON_HOLD'}
-                              onClick={() => openReason(c, 'HOLD')}
-                              title="Hold - do not load yet (reason required, audited)"
-                            >
-                              <PauseCircle size={12} />
-                            </button>
-                            <button
-                              className="btn !px-2 !py-1"
-                              disabled={!canStage || c.stagingStatus === 'INFO_REQUESTED'}
-                              onClick={() => openReason(c, 'REQUEST_INFO')}
-                              title="Request info from manufacturer / GPO (reason required, audited)"
-                            >
-                              <HelpCircle size={12} />
-                            </button>
-                            <button
-                              className="btn !px-2 !py-1"
-                              disabled={!canStage}
-                              onClick={() => openReason(c, 'IGNORE')}
-                              title="Ignore contract — suppresses it on future 845 syncs (reason required, audited)"
-                            >
-                              <EyeOff size={12} />
-                            </button>
-                          </div>
-                          <div className="mt-1 max-w-[260px] truncate text-[10.5px] text-slate-500" title={c.suggestedAction}>
-                            {c.suggestedAction}
-                          </div>
-                        </>
-                      )}
+                        <button
+                          type="button"
+                          className="btn shrink-0 !px-1.5 !py-1"
+                          onClick={() => setHistoryTarget(c)}
+                          title="Audit trail — who moved this contract, when, and why"
+                          aria-label={`Audit history for ${c.contractNumber}`}
+                        >
+                          <Clock size={12} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 )

@@ -86,12 +86,12 @@ begin
        or new.ignore_reason is distinct from old.ignore_reason then
       new.staged_by := actor_email;
       new.staged_at := now();
-      v_action := case new.staging_status
-        when 'STAGED' then 'STAGE_FOR_LOAD'
-        when 'ON_HOLD' then 'HOLD'
-        when 'INFO_REQUESTED' then 'REQUEST_INFO'
-        when 'IGNORED' then 'IGNORE'
-        when 'NOT_STAGED' and old.staging_status in ('ON_HOLD', 'INFO_REQUESTED', 'IGNORED') then 'REACTIVATE'
+      v_action := case
+        when new.staging_status = 'STAGED' then 'STAGE_FOR_LOAD'
+        when new.staging_status = 'ON_HOLD' then 'HOLD'
+        when new.staging_status = 'INFO_REQUESTED' then 'REQUEST_INFO'
+        when new.staging_status = 'IGNORED' then 'IGNORE'
+        when new.staging_status = 'NOT_STAGED' and old.staging_status in ('ON_HOLD', 'INFO_REQUESTED', 'IGNORED') then 'REACTIVATE'
         else new.staging_status
       end;
       insert into public.unloaded_contract_audit

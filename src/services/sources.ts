@@ -52,9 +52,10 @@ export interface DataSource {
   createRule(draft: QuietRuleDraft, actor: AppUser): Promise<{ rule: QuietRule; matched: number }>
   setRuleEnabled(id: string, enabled: boolean): Promise<void>
   deleteRule(id: string): Promise<void>
-  stage(contractNumber: string, action: StagingAction, actor: AppUser, reason?: string): Promise<void>
+  /** Keyed by manufacturer + contract number (migration 0024): same number, different manufacturer = different row. */
+  stage(contractNumber: string, action: StagingAction, actor: AppUser, reason?: string, manufacturer?: string): Promise<void>
   /** Full who/when/why history for one contract's staging changes (migration 0023). */
-  listStagingAudit(contractNumber: string): Promise<StagingAuditRecord[]>
+  listStagingAudit(contractNumber: string, manufacturer?: string): Promise<StagingAuditRecord[]>
   sync(actor: AppUser): Promise<SyncStatus>
   /** Kill a hung sync / scheduled scan so the agent discards it. Manager+. */
   releaseSync(actor: AppUser): Promise<SyncStatus>

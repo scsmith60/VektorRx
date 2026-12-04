@@ -39,6 +39,9 @@ function snakeRow(o: object): Record<string, unknown> {
   return Object.fromEntries(Object.entries(o).map(([k, v]) => [toSnake(k), v]))
 }
 
+/** Demo staging/audit overlays keyed by manufacturer + contract (same split as the live table). */
+const demoStagingKey = (manufacturer: string | undefined, contractNumber: string) => `${manufacturer ?? ''}\u0000${contractNumber}`
+
 function currentRules(): QuietRule[] {
   return demoStore.rules.get() ?? getMockDataset().quietRules
 }
@@ -80,7 +83,7 @@ export const demoSource: DataSource = {
       dailyStats: ds.dailyStats,
       exceptions: lines,
       unloadedContracts: ds.unloadedContracts.map((c) => {
-        const s = staging[c.contractNumber]
+        const s = staging[demoStagingKey(c.manufacturer, c.contractNumber)]
         return s
           ? { ...c, stagingStatus: s.status, stagedBy: s.by, stagedAt: s.at, ignoreReason: s.ignoreReason, stagingReason: s.stagingReason, ignoredLineCount: s.ignoredLineCount }
           : c
@@ -156,7 +159,7 @@ export const demoSource: DataSource = {
     demoStore.quietOverrides.set(o)
   },
 
-  async stage(contractNumber, action: StagingAction, actor, reason?: string) {
+  async stage(contractNumber, action: StagingAction, actor, reason?: string, manufacturer?: string) {
     const status: StagingStatus =
       action === 'STAGE_FOR_LOAD'
         ? 'STAGED'
@@ -169,11 +172,12 @@ export const demoSource: DataSource = {
               : 'NOT_STAGED'
     const trimmed = reason?.trim() ?? ''
     if (action !== 'STAGE_FOR_LOAD' && !trimmed) throw new Error('A reason is required for this action.')
+    const key = demoStagingKey(manufacturer, contractNumber)
     const s = demoStore.staging.get()
-    const existing = getMockDataset().unloadedContracts.find((c) => c.contractNumber === contractNumber)
-    const fromStatus = s[contractNumber]?.status ?? existing?.stagingStatus ?? ('NOT_STAGED' as StagingStatus)
+    const existing = getMockDataset().unloadedContracts.find((c) => c.contractNumber === contractNumber && (!manufacturer || c.manufacturer === manufacturer))
+    const fromStatus = s[key]?.status ?? existing?.stagingStatus ?? ('NOT_STAGED' as StagingStatus)
     const at = new Date().toISOString()
-    s[contractNumber] = {
+    s[key] = {
       status,
       by: actor.fullName,
       at,
@@ -184,16 +188,16 @@ export const demoSource: DataSource = {
     demoStore.staging.set(s)
     // Full audit trail (demo): every click is logged with who/when/why; Stage logs with no reason.
     const audit = demoStore.stagingAudit.get()
-    audit[contractNumber] = [
+    audit[key] = [
       { contractNumber, fromStatus, toStatus: status, action, actor: actor.fullName || actor.email, at, reason: action === 'STAGE_FOR_LOAD' ? undefined : trimmed },
-      ...(audit[contractNumber] ?? []),
+      ...(audit[key] ?? []),
     ]
     demoStore.stagingAudit.set(audit)
   },
 
-  async listStagingAudit(contractNumber: string) {
+  async listStagingAudit(contractNumber: string, manufacturer?: string) {
     await sleep(120)
-    return demoStore.stagingAudit.get()[contractNumber] ?? []
+    return demoStore.stagingAudit.get()[demoStagingKey(manufacturer, contractNumber)] ?? []
   },
 
   async sync() {

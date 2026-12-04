@@ -419,7 +419,7 @@ export const supabaseSource: DataSource = {
     fail(error)
   },
 
-  async stage(contractNumber, action: StagingAction, _actor, reason?: string) {
+  async stage(contractNumber, action: StagingAction, _actor, reason?: string, manufacturer?: string) {
     const status: StagingStatus =
       action === 'STAGE_FOR_LOAD'
         ? 'STAGED'
@@ -445,7 +445,10 @@ export const supabaseSource: DataSource = {
       patch.staging_reason = null
       patch.ignore_reason = null
     }
-    const { error } = await requireSupabase().from('unloaded_contracts').update(patch).eq('contract_number', contractNumber)
+    let q = requireSupabase().from('unloaded_contracts').update(patch).eq('contract_number', contractNumber)
+    // Same contract number under another manufacturer is a different row (migration 0024) — never update both.
+    if (manufacturer) q = q.eq('manufacturer', manufacturer)
+    const { error } = await q
     if (error && /staging_reason|unloaded_contract_audit/i.test(error.message)) {
       throw new Error('Staging audit trail needs migration 0023_contract_staging_audit.sql. Run it in the Supabase SQL Editor.')
     }
@@ -455,10 +458,10 @@ export const supabaseSource: DataSource = {
     fail(error)
   },
 
-  async listStagingAudit(contractNumber: string) {
+  async listStagingAudit(contractNumber: string, manufacturer?: string) {
     const { data, error } = await requireSupabase()
       .from('unloaded_contract_audit')
-      .select('contract_number,from_status,to_status,action,actor,reason,at')
+      .select('contract_number,manufacturer,from_status,to_status,action,actor,reason,at')
       .eq('contract_number', contractNumber)
       .order('at', { ascending: false })
       .limit(500)
@@ -469,17 +472,20 @@ export const supabaseSource: DataSource = {
       fail(error)
       return []
     }
-    return ((data ?? []) as Row[]).map(
-      (r): StagingAuditRecord => ({
-        contractNumber: s(r.contract_number),
-        fromStatus: (os(r.from_status) ?? undefined) as StagingAuditRecord['fromStatus'],
-        toStatus: s(r.to_status) as StagingAuditRecord['toStatus'],
-        action: s(r.action),
-        actor: s(r.actor),
-        at: iso(r.at),
-        reason: os(r.reason),
-      }),
-    )
+    // Rows written before migration 0024 have no manufacturer; keep them in this contract's history.
+    return ((data ?? []) as Row[])
+      .filter((r) => !manufacturer || !os(r.manufacturer) || os(r.manufacturer) === manufacturer)
+      .map(
+        (r): StagingAuditRecord => ({
+          contractNumber: s(r.contract_number),
+          fromStatus: (os(r.from_status) ?? undefined) as StagingAuditRecord['fromStatus'],
+          toStatus: s(r.to_status) as StagingAuditRecord['toStatus'],
+          action: s(r.action),
+          actor: s(r.actor),
+          at: iso(r.at),
+          reason: os(r.reason),
+        }),
+      )
   },
 
   async sync(actor) {

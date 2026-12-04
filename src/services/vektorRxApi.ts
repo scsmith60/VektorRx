@@ -104,11 +104,11 @@ export const setQuietRuleEnabled = (id: string, enabled: boolean) => activeSourc
 export const deleteQuietRule = (id: string) => activeSource.deleteRule(id)
 
 /** Stage / hold / request info / ignore / reactivate a contract that is in the 845 feed but not posted in SAP. */
-export const stageUnloadedContract = (contractNumber: string, action: StagingAction, actor: AppUser, reason?: string) =>
-  activeSource.stage(contractNumber, action, actor, reason)
+export const stageUnloadedContract = (contractNumber: string, action: StagingAction, actor: AppUser, reason?: string, manufacturer?: string) =>
+  activeSource.stage(contractNumber, action, actor, reason, manufacturer)
 
 /** Full who/when/why history for one contract (migration 0023). */
-export const listStagingAudit = (contractNumber: string) => activeSource.listStagingAudit(contractNumber)
+export const listStagingAudit = (contractNumber: string, manufacturer?: string) => activeSource.listStagingAudit(contractNumber, manufacturer)
 
 /** Ask the ingestion agent (Vortex) to pull fresh EDI 845 + SAP state now. */
 export const syncEdiToSap = (actor: AppUser): Promise<SyncStatus> => activeSource.sync(actor)

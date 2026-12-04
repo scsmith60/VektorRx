@@ -191,9 +191,9 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
   )
 
   const handleStage = useCallback(
-    async (contractNumber: string, action: StagingAction, reason?: string) => {
+    async (contractNumber: string, action: StagingAction, reason?: string, manufacturer?: string) => {
       try {
-        await stageUnloadedContract(contractNumber, action, user, reason)
+        await stageUnloadedContract(contractNumber, action, user, reason, manufacturer)
         const base =
           action === 'STAGE_FOR_LOAD'
             ? 'staged for load'
@@ -320,7 +320,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
                 <KpiStrip snapshot={snapshot} activeCounts={activeCounts} onNavigate={(t) => updatePrefs({ tab: t })} onOpenEmails={() => setEmailsOpen(true)} />
                 <ExpiringTile expiry={snapshot.expiry} />
                 <HighlightsPanel weekly={snapshot.weekly} ytd={snapshot.ytd} compact />
-                <UnloadedContracts contracts={snapshot.unloadedContracts} query={query} canStage={permissions.canStage} onStage={(c, a, r) => void handleStage(c, a, r)} />
+                <UnloadedContracts contracts={snapshot.unloadedContracts} query={query} canStage={permissions.canStage} onStage={(c, a, r, m) => void handleStage(c, a, r, m)} />
               </>
             )}
             {tab === 'exceptions' && (
@@ -342,7 +342,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
               </>
             )}
             {tab === 'reconciliation' && <ReconciliationView rows={snapshot.comparison} query={query} />}
-            {tab === 'contracts' && <UnloadedContracts contracts={snapshot.unloadedContracts} query={query} canStage={permissions.canStage} onStage={(c, a, r) => void handleStage(c, a, r)} />}
+            {tab === 'contracts' && <UnloadedContracts contracts={snapshot.unloadedContracts} query={query} canStage={permissions.canStage} onStage={(c, a, r, m) => void handleStage(c, a, r, m)} />}
             {tab === 'highlights' && <HighlightsPanel weekly={snapshot.weekly} ytd={snapshot.ytd} />}
             {tab === 'query' && permissions.canQuery && <QueryCenter mode={snapshot.mode} actor={user} />}
             {tab === 'admin' && permissions.canAdmin && (
