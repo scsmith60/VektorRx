@@ -49,12 +49,12 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
   const toastId = useRef(0)
   const searchRef = useRef<HTMLInputElement>(null)
 
-  const { snapshot, loading, refreshing, error, refresh, patch } = useDashboard(prefs.timeframe, true)
-
   // Background refresh debounced so rapid clicks don't fire heavy dashboard reloads while writes are in flight.
   const bgRefreshTimer = useRef<number | null>(null)
   const stageQueue = useRef<Promise<void>>(Promise.resolve())
   const stagePending = useRef(0)
+
+  const { snapshot, loading, refreshing, error, refresh, patch } = useDashboard(prefs.timeframe, true, () => stagePending.current > 0)
   const cancelBackgroundRefresh = useCallback(() => {
     if (bgRefreshTimer.current) {
       window.clearTimeout(bgRefreshTimer.current)
