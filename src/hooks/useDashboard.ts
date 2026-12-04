@@ -20,10 +20,15 @@ export function useDashboard(timeframe: Timeframe, enabled: boolean): DashboardS
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const seq = useRef(0)
+  const inFlight = useRef(false)
 
   const refresh = useCallback(
     async (opts?: { silent?: boolean }) => {
       const id = ++seq.current
+      // Never run two heavy dashboard reloads at once — they contend with user writes
+      // for Postgres connections and can push an in-flight staging UPDATE past its timeout.
+      if (inFlight.current) return
+      inFlight.current = true
       if (!opts?.silent) setRefreshing(true)
       try {
         const next = await fetchDashboardSnapshot(timeframe)
@@ -33,6 +38,7 @@ export function useDashboard(timeframe: Timeframe, enabled: boolean): DashboardS
       } catch (e) {
         if (id === seq.current) setError(e instanceof Error ? e.message : 'Failed to load dashboard data')
       } finally {
+        inFlight.current = false
         if (id === seq.current) {
           setLoading(false)
           setRefreshing(false)
@@ -45,7 +51,10 @@ export function useDashboard(timeframe: Timeframe, enabled: boolean): DashboardS
   useEffect(() => {
     if (!enabled) return
     const first = window.setTimeout(() => void refresh({ silent: true }), 0)
-    const poll = window.setInterval(() => void refresh({ silent: true }), POLL_MS)
+    const poll = window.setInterval(() => {
+      if (document.hidden) return
+      void refresh({ silent: true })
+    }, POLL_MS)
     return () => {
       window.clearTimeout(first)
       window.clearInterval(poll)

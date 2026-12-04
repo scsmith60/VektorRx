@@ -261,7 +261,15 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
       stagePending.current += 1
       stageQueue.current = stageQueue.current.then(async () => {
         try {
-          await stageUnloadedContract(contractNumber, action, user, reason, manufacturer)
+          // One automatic retry: a lone staging UPDATE is milliseconds, so a timeout here
+          // means transient contention (e.g. a concurrent dashboard reload) — retry usually wins.
+          try {
+            await stageUnloadedContract(contractNumber, action, user, reason, manufacturer)
+          } catch (first) {
+            if (!/timeout|timed out/i.test(first instanceof Error ? first.message : String(first))) throw first
+            await new Promise((r) => window.setTimeout(r, 1000))
+            await stageUnloadedContract(contractNumber, action, user, reason, manufacturer)
+          }
         } catch (e) {
           // Roll the optimistic edit back so the row shows the server truth again.
           if (prev) {
