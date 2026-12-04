@@ -23,7 +23,7 @@
 // After an Inbox batch, the function also sweeps: any item still OPEN + in the Inbox that
 // was NOT in the batch is resolved as "left the inbox" (migration 0029). The flow can never
 // report deletions or moves to unpolled folders, so without the sweep those rows stay OPEN
-// forever. The 24h age gate keeps brand-new mail safe from the flow's Top-50 cap false
+// forever. The 4h age gate keeps brand-new mail safe from the flow's Top-50 cap false
 // positive (a message past the cap looks identical to a deleted one).
 //
 // Body: { folder: string, messages: [{ id, subject, from?, receivedDateTime, lastModifiedDateTime? }] }
@@ -40,7 +40,7 @@ const cors = {
 const CATEGORIES = ['EDI_845_DROP', 'CONTRACT_AMENDMENT', 'ROSTER_REQUEST', 'PRICING_INQUIRY', 'PORTAL_NOTICE'] as const
 
 /** Sweep guard rail (migration 0029): only Inbox items older than this are auto-resolved when missing from a batch. */
-const SWEEP_MIN_AGE_HOURS = 24
+const SWEEP_MIN_AGE_HOURS = 4
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
@@ -119,7 +119,7 @@ Deno.serve(async (req) => {
   }
 
   // Inbox batch applied: resolve anything OPEN + still in the Inbox that this batch did not
-  // see (deleted, or moved to a folder the flow doesn't poll). 24h age gate inside the DB.
+  // see (deleted, or moved to a folder the flow doesn't poll). 4h age gate inside the DB.
   let swept: number | null = null
   if (folder === 'Inbox') {
     const { data, error: sweepError } = await admin.rpc('sweep_missing_inbox', {

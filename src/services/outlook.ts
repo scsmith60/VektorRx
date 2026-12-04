@@ -12,7 +12,7 @@
  *      Because the flow only reports messages that exist in a polled folder, deletions and
  *      moves to unpolled folders are invisible to it; after each Inbox batch the function
  *      sweeps (migration 0029) and resolves OPEN inbox items it did not see, older than
- *      the 24h guard rail.
+ *      the 4h guard rail.
  *   C. NO-IT SCRIPT: ~60-line local Node script, MSAL public client, sign in at Microsoft
  *      once, then true messages/delta syncs. Highest fidelity (exact move timestamps).
  *

@@ -14,7 +14,7 @@
 -- Inbox but pushed past the cap is invisible to the batch too. Anything received recently
 -- could be that case, so only items that have been around longer than the threshold sweep.
 
-create or replace function public.sweep_missing_inbox(p_seen_ids text[], p_min_age_hours integer default 24)
+create or replace function public.sweep_missing_inbox(p_seen_ids text[], p_min_age_hours integer default 4)
 returns integer language plpgsql security definer set search_path = public as $$
 declare
   swept_ids text[];
