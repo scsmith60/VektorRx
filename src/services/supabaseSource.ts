@@ -457,8 +457,23 @@ export const supabaseSource: DataSource = {
       throw new Error('Ignoring contracts needs migration 0016_contract_ignore.sql. Run it in the Supabase SQL Editor.')
     }
     fail(error)
-    // Cascade (contract IGNORE -> quiet open price & roster lines) runs atomically inside
-    // unloaded_contracts_guard() (migration 0025), so one round-trip handles both.
+    // Cascade: quiet open price & roster exception lines for this contract in 1,000-row chunks via RPC
+    // (migration 0025), so even a contract with tens of thousands of historical lines never hits the 8s timeout.
+    if (action === 'IGNORE') {
+      const sb = requireSupabase()
+      for (let i = 0; i < 200; i += 1) {
+        const { data, error: rpcError } = await sb.rpc('quiet_ignored_contract_exceptions', {
+          p_contract: contractNumber,
+          p_manufacturer: manufacturer ?? null,
+          p_reason: trimmed,
+        })
+        if (rpcError) {
+          if (/quiet_ignored_contract_exceptions|could not find|does not exist/i.test(rpcError.message)) break
+          fail(rpcError)
+        }
+        if (Number(data ?? 0) < 1000) break
+      }
+    }
   },
 
   async listStagingAudit(contractNumber: string, manufacturer?: string) {

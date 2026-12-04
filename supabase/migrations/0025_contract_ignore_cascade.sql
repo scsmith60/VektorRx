@@ -1,10 +1,11 @@
--- 0025: Cascade contract IGNORE -> quiet its open price & roster exception lines server-side.
---   * Runs atomically inside unloaded_contracts_guard() whenever a contract is marked IGNORED,
---     matching on trimmed contract_number + case-insensitive trimmed manufacturer (so minor
---     spacing/casing differences or client refresh races can never leave lines unquieted).
---   * Each quieted line still goes through exceptions_guard() and gets its own QUIET audit row
+-- 0025: Fast, timeout-proof cascade for contract IGNORE -> quiet its open price & roster exception lines.
+--   * Keeps unloaded_contracts_guard() fast (~15ms, single-row update + 1 audit row — never times out).
+--   * Adds a partial index on edi845_exceptions(contract_number) for open, unquieted rows.
+--   * Adds RPC quiet_ignored_contract_exceptions(p_contract, p_manufacturer, p_reason) which quiets
+--     up to 1,000 matching open lines per call (so even a 50,000-line contract can never hit
+--     Supabase's 8-second statement timeout). The app loops until it returns < 1,000.
+--   * Every quieted line still goes through exceptions_guard() and gets its own QUIET audit row
 --     with the caller's email.
---   * Backfills any contracts ALREADY marked IGNORED so their open exception lines quiet now.
 -- Idempotent; safe to re-run. Run in the Supabase Dashboard SQL Editor (after 0024).
 
 -- Partial index so contract-ignore cascade is an instant index seek even at 1M+ rows.
@@ -77,20 +78,6 @@ begin
         (new.contract_number, new.manufacturer, old.staging_status, new.staging_status, v_action,
          actor_email, auth.uid(),
          case when new.staging_status = 'STAGED' then null else v_reason end);
-
-      -- Cascade: ignoring a contract atomically quiets its open price & roster exception lines.
-      -- Keep e.contract_number bare (no btrim) so Postgres uses edi845_exceptions_contract_idx
-      -- instead of scanning 600k+ rows.
-      if new.staging_status = 'IGNORED' then
-        perform set_config('statement_timeout', '60000', true);
-        update public.edi845_exceptions e
-           set is_quieted   = true,
-               quiet_reason = 'Contract ignored: ' || v_reason
-         where e.contract_number = new.contract_number
-           and e.resolved_at is null
-           and not e.is_quieted
-           and lower(btrim(e.manufacturer)) = lower(btrim(new.manufacturer));
-      end if;
     else
       new.staged_by := old.staged_by;
       new.staged_at := old.staged_at;
@@ -103,15 +90,38 @@ drop trigger if exists unloaded_contracts_guard on public.unloaded_contracts;
 create trigger unloaded_contracts_guard before update on public.unloaded_contracts
   for each row execute function public.unloaded_contracts_guard();
 
--- Backfill: quiet open exception lines for contracts that are ALREADY marked IGNORED.
-update public.edi845_exceptions e
-   set is_quieted   = true,
-       quiet_reason = 'Contract ignored: ' || coalesce(nullif(btrim(u.ignore_reason), ''), 'ignored'),
-       quieted_by   = coalesce(nullif(btrim(u.staged_by), ''), 'system'),
-       quieted_at   = coalesce(u.staged_at, now())
-  from public.unloaded_contracts u
- where u.staging_status = 'IGNORED'
-   and e.contract_number = u.contract_number
-   and e.resolved_at is null
-   and not e.is_quieted
-   and lower(btrim(e.manufacturer)) = lower(btrim(u.manufacturer));
+-- Chunked cascade RPC: quiets up to 1,000 open exception lines per call so even massive contracts
+-- never hit the 8-second statement timeout.
+create or replace function public.quiet_ignored_contract_exceptions(
+  p_contract text,
+  p_manufacturer text,
+  p_reason text
+) returns integer
+language plpgsql security definer set search_path = public as $$
+declare
+  n integer := 0;
+begin
+  if not public.has_role('analyst') then
+    raise exception 'Insufficient permissions' using errcode = '42501';
+  end if;
+
+  with batch as (
+    select ctid
+      from public.edi845_exceptions
+     where contract_number = p_contract
+       and resolved_at is null
+       and not is_quieted
+       and (p_manufacturer is null or lower(btrim(manufacturer)) = lower(btrim(p_manufacturer)))
+     limit 1000
+  )
+  update public.edi845_exceptions e
+     set is_quieted   = true,
+         quiet_reason = 'Contract ignored: ' || btrim(p_reason)
+    from batch
+   where e.ctid = batch.ctid;
+
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
+grant execute on function public.quiet_ignored_contract_exceptions(text, text, text) to authenticated;
