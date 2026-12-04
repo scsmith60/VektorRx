@@ -443,6 +443,21 @@ export interface ExpirySummary {
   updatedAt?: string
 }
 
+export type ExpiryKind = 'PRICING' | 'ROSTER' | 'CONTRACTS' | 'TRADE_ORG'
+
+export interface ExpiryDetailRow {
+  kind: ExpiryKind
+  bucket: 30 | 60 | 90
+  contractNumber: string | null
+  tradeOrg: string | null
+  customerAccount: string | null
+  customerName: string | null
+  ndc: string | null
+  productDescription: string | null
+  manufacturer: string | null
+  endDate: string | null
+}
+
 export interface DashboardSnapshot {
   timeframe: Timeframe
   generatedAt: string

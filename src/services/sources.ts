@@ -10,6 +10,8 @@ import type {
   EdiVsSapComparisonRow,
   EmailItem,
   EmailMovement,
+  ExpiryDetailRow,
+  ExpiryKind,
   ExpirySummary,
   ManagedUser,
   QueryRequest,
@@ -62,6 +64,8 @@ export interface DataSource {
   query(req: QueryRequest): Promise<QueryResult>
   /** Live search across ALL EDI 845 lines (including clean/loaded) via the VPN agent (migration 0017). */
   liveEdiLookup(params: EdiLookupParams, actor: AppUser): Promise<EdiLookupResult>
+  /** Detail rows behind an Expiring tile box (migration 0019). */
+  listExpiryDetails(kind: ExpiryKind, bucket: 30 | 60 | 90): Promise<ExpiryDetailRow[]>
   listUsers(): Promise<ManagedUser[]>
   updateUserAccess(id: string, patch: { role?: AppRole; isActive?: boolean }): Promise<void>
   /** Admin-only. In Supabase mode this runs server-side via the create-user Edge Function. */

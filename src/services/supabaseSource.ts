@@ -18,6 +18,8 @@ import type {
   EmailMovement,
   ExceptionCategory,
   ExceptionCode,
+  ExpiryDetailRow,
+  ExpiryKind,
   ManagedUser,
   QueryRequest,
   QueryResult,
@@ -613,6 +615,35 @@ export const supabaseSource: DataSource = {
         ? 'Timed out waiting for the VPN agent to pick up the lookup (is agent.bat running on the VPN laptop?)'
         : 'Timed out waiting for Fabric to finish the lookup — try narrowing the search or date window',
     )
+  },
+
+  async listExpiryDetails(kind: ExpiryKind, bucket: 30 | 60 | 90): Promise<ExpiryDetailRow[]> {
+    const { data, error } = await requireSupabase()
+      .from('contract_expiry_details')
+      .select('kind,bucket,contract_number,trade_org,customer_account,customer_name,ndc,product_description,manufacturer,end_date')
+      .eq('kind', kind)
+      .eq('bucket', bucket)
+      .order('end_date', { ascending: true })
+      .limit(5000)
+    if (error) {
+      if (/contract_expiry_details|does not exist|schema cache/i.test(error.message)) {
+        throw new Error('Expiry drill-down needs migration 0019_contract_expiry_details.sql. Run it in the Supabase SQL Editor.')
+      }
+      fail(error)
+      return []
+    }
+    return ((data ?? []) as Row[]).map((r) => ({
+      kind: kind as ExpiryKind,
+      bucket,
+      contractNumber: r.contract_number ? s(r.contract_number) : null,
+      tradeOrg: r.trade_org ? s(r.trade_org) : null,
+      customerAccount: r.customer_account ? s(r.customer_account) : null,
+      customerName: r.customer_name ? s(r.customer_name) : null,
+      ndc: r.ndc ? s(r.ndc) : null,
+      productDescription: r.product_description ? s(r.product_description) : null,
+      manufacturer: r.manufacturer ? s(r.manufacturer) : null,
+      endDate: r.end_date ? s(r.end_date) : null,
+    }))
   },
 
   async listUsers(): Promise<ManagedUser[]> {

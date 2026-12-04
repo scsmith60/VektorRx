@@ -9,6 +9,8 @@ import type {
   Edi845ExceptionLine,
   EdiLookupParams,
   EdiLookupResult,
+  ExpiryDetailRow,
+  ExpiryKind,
   ManagedUser,
   QueryFilter,
   QueryRequest,
@@ -87,23 +89,23 @@ export const demoSource: DataSource = {
       expiry: {
         contracts: [
           { days: 30, contracts: 4, lines: 4 },
-          { days: 60, contracts: 11, lines: 11 },
-          { days: 90, contracts: 19, lines: 19 },
+          { days: 60, contracts: 7, lines: 7 },
+          { days: 90, contracts: 8, lines: 8 },
         ],
         tradeOrgs: [
           { days: 30, contracts: 3, lines: 8 },
-          { days: 60, contracts: 9, lines: 22 },
-          { days: 90, contracts: 15, lines: 39 },
+          { days: 60, contracts: 6, lines: 14 },
+          { days: 90, contracts: 6, lines: 17 },
         ],
         pricing: [
           { days: 30, contracts: 6, lines: 214 },
-          { days: 60, contracts: 14, lines: 531 },
-          { days: 90, contracts: 23, lines: 902 },
+          { days: 60, contracts: 8, lines: 317 },
+          { days: 90, contracts: 9, lines: 371 },
         ],
         roster: [
           { days: 30, contracts: 5, lines: 1240 },
-          { days: 60, contracts: 12, lines: 3105 },
-          { days: 90, contracts: 21, lines: 5388 },
+          { days: 60, contracts: 7, lines: 1865 },
+          { days: 90, contracts: 9, lines: 2283 },
         ],
         updatedAt: new Date(Date.now() - 35 * 60_000).toISOString(),
       },
@@ -329,6 +331,38 @@ export const demoSource: DataSource = {
       rowCount: demoLimited.length,
       elapsedMs: 300,
     }
+  },
+
+  async listExpiryDetails(kind: ExpiryKind, bucket: 30 | 60 | 90): Promise<ExpiryDetailRow[]> {
+    await sleep(150)
+    const today = new Date()
+    const base = new Date(today)
+    base.setDate(base.getDate() + (bucket === 30 ? 10 : bucket === 60 ? 45 : 75))
+    const endDate = base.toISOString().slice(0, 10)
+    const make = (i: number, extra: Partial<ExpiryDetailRow>): ExpiryDetailRow => ({
+      kind,
+      bucket,
+      contractNumber: `WH110${String(i).padStart(3, '0')}`,
+      tradeOrg: kind === 'TRADE_ORG' ? `700${String(i).padStart(4, '0')}` : null,
+      customerAccount: kind === 'ROSTER' || kind === 'TRADE_ORG' ? `0001${String(i).padStart(6, '0')}` : null,
+      customerName: kind === 'ROSTER' ? `Demo Customer ${i}` : null,
+      ndc: kind === 'PRICING' ? `12345-678-${String(i % 90 + 10)}` : null,
+      productDescription: kind === 'PRICING' ? `Demo product ${i}` : null,
+      manufacturer: `Demo Mfr ${i % 5}`,
+      endDate,
+      ...extra,
+    })
+    const counts: Record<ExpiryKind, Record<number, number>> = {
+      CONTRACTS: { 30: 4, 60: 7, 90: 8 },
+      TRADE_ORG: { 30: 8, 60: 14, 90: 17 },
+      PRICING: { 30: 214, 60: 317, 90: 371 },
+      ROSTER: { 30: 1240, 60: 1865, 90: 2283 },
+    }
+    const n = counts[kind][bucket] ?? 0
+    const rows: ExpiryDetailRow[] = []
+    const cap = Math.min(n, 250)
+    for (let i = 1; i <= cap; i++) rows.push(make(i, {}))
+    return rows
   },
 
   async listUsers(): Promise<ManagedUser[]> {
