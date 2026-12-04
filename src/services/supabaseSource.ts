@@ -456,6 +456,36 @@ export const supabaseSource: DataSource = {
       throw new Error('Ignoring contracts needs migration 0016_contract_ignore.sql. Run it in the Supabase SQL Editor.')
     }
     fail(error)
+    // Cascade: ignoring a contract also quiets its OPEN price + roster exception lines (same
+    // manufacturer + contract — never another manufacturer's lines under the same number).
+    // The exceptions_guard trigger writes the QUIET audit row per line with the caller's email.
+    if (action === 'IGNORE') {
+      const sb = requireSupabase()
+      const quietReason = `Contract ignored: ${trimmed}`
+      let afterId: string | null = null
+      for (;;) {
+        let q = sb
+          .from('edi845_exceptions')
+          .select('id')
+          .eq('contract_number', contractNumber)
+          .is('resolved_at', null)
+          .eq('is_quieted', false)
+          .order('id', { ascending: true })
+          .limit(1000)
+        if (manufacturer) q = q.eq('manufacturer', manufacturer)
+        if (afterId !== null) q = q.gt('id', afterId)
+        const { data, error: listError } = await q
+        if (listError) fail(listError)
+        const ids = ((data ?? []) as Row[]).map((r) => s(r.id))
+        if (!ids.length) break
+        const { error: updateError } = await sb
+          .from('edi845_exceptions')
+          .update({ is_quieted: true, quiet_reason: quietReason })
+          .in('id', ids)
+        if (updateError) fail(updateError)
+        afterId = ids[ids.length - 1]
+      }
+    }
   },
 
   async listStagingAudit(contractNumber: string, manufacturer?: string) {

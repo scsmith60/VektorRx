@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle } from 'lucide-react'
-import type { AppUser, QuietDraft, QuietRule, QuietRuleDraft, StagingAction, Timeframe } from '../types'
+import type { AppUser, QuietDraft, QuietRule, QuietRuleDraft, StagingAction, StagingStatus, Timeframe } from '../types'
 import type { Permissions } from '../auth/roles'
 import { useDashboard } from '../hooks/useDashboard'
 import { prefsStore, type MainTab, type UiPrefs } from '../services/storage'
@@ -50,6 +50,15 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
   const searchRef = useRef<HTMLInputElement>(null)
 
   const { snapshot, loading, refreshing, error, refresh, patch } = useDashboard(prefs.timeframe, true)
+
+  // Background refresh debounced so rapid clicks don't queue full dashboard reloads behind each other.
+  const bgRefreshTimer = useRef<number | null>(null)
+  const scheduleBackgroundRefresh = useCallback(() => {
+    if (bgRefreshTimer.current) window.clearTimeout(bgRefreshTimer.current)
+    bgRefreshTimer.current = window.setTimeout(() => {
+      void refresh({ silent: true })
+    }, 1200)
+  }, [refresh])
 
   const updatePrefs = useCallback((p: Partial<UiPrefs>) => {
     setPrefs((cur) => {
@@ -192,26 +201,66 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
 
   const handleStage = useCallback(
     async (contractNumber: string, action: StagingAction, reason?: string, manufacturer?: string) => {
+      const status: StagingStatus =
+        action === 'STAGE_FOR_LOAD' ? 'STAGED' : action === 'HOLD' ? 'ON_HOLD' : action === 'REQUEST_INFO' ? 'INFO_REQUESTED' : action === 'IGNORE' ? 'IGNORED' : 'NOT_STAGED'
+      const trimmed = reason?.trim() ?? ''
+      const sameRow = (mfr: string) => (manufacturer ? mfr === manufacturer : true)
+      // Optimistic: reflect the click instantly (like Quiet already does), sync in the background.
+      const prev = snapshot?.unloadedContracts.find((c) => c.contractNumber === contractNumber && sameRow(c.manufacturer))
+      const at = new Date().toISOString()
+      patch((s) => ({
+        ...s,
+        unloadedContracts: s.unloadedContracts.map((c) =>
+          c.contractNumber === contractNumber && sameRow(c.manufacturer)
+            ? {
+                ...c,
+                stagingStatus: status,
+                stagedBy: user.email || user.fullName,
+                stagedAt: at,
+                ignoreReason: action === 'IGNORE' ? trimmed : undefined,
+                stagingReason: action === 'STAGE_FOR_LOAD' || status === 'NOT_STAGED' ? undefined : trimmed,
+                ignoredLineCount: action === 'IGNORE' ? c.lineCount : undefined,
+              }
+            : c,
+        ),
+        // Ignore also quiets this contract's exception lines — mirror that locally so they leave the queue now.
+        exceptions:
+          action === 'IGNORE'
+            ? s.exceptions.map((l) =>
+                l.contractNumber === contractNumber && sameRow(l.manufacturer) && !l.isQuieted
+                  ? withQuiet(l, { reason: `Contract ignored: ${trimmed}`, by: user.email || user.fullName, at })
+                  : l,
+              )
+            : s.exceptions,
+      }))
+      const base =
+        action === 'STAGE_FOR_LOAD'
+          ? 'staged for load'
+          : action === 'HOLD'
+            ? 'put on hold'
+            : action === 'REQUEST_INFO'
+              ? 'marked info-requested'
+              : action === 'IGNORE'
+                ? 'ignored'
+                : 'reactivated'
+      const label = action !== 'STAGE_FOR_LOAD' && trimmed ? `${base} (${trimmed})` : base
+      notify('ok', `${contractNumber} ${label}`)
+      scheduleBackgroundRefresh()
       try {
         await stageUnloadedContract(contractNumber, action, user, reason, manufacturer)
-        const base =
-          action === 'STAGE_FOR_LOAD'
-            ? 'staged for load'
-            : action === 'HOLD'
-              ? 'put on hold'
-              : action === 'REQUEST_INFO'
-                ? 'marked info-requested'
-                : action === 'IGNORE'
-                  ? 'ignored'
-                  : 'reactivated'
-        const label = action !== 'STAGE_FOR_LOAD' && reason?.trim() ? `${base} (${reason.trim()})` : base
-        notify('ok', `${contractNumber} ${label}`)
-        await refresh({ silent: true })
       } catch (e) {
+        // Roll the optimistic edit back so the row shows the server truth again.
+        if (prev) {
+          patch((s) => ({
+            ...s,
+            unloadedContracts: s.unloadedContracts.map((c) => (c.contractNumber === contractNumber && sameRow(c.manufacturer) ? prev : c)),
+          }))
+        }
         notify('error', e instanceof Error ? e.message : 'Staging failed')
+        scheduleBackgroundRefresh()
       }
     },
-    [user, notify, refresh],
+    [snapshot, user, patch, notify, scheduleBackgroundRefresh],
   )
 
   const handleSync = useCallback(async () => {

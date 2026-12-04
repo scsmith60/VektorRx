@@ -186,6 +186,16 @@ export const demoSource: DataSource = {
       ignoredLineCount: action === 'IGNORE' ? existing?.lineCount : undefined,
     }
     demoStore.staging.set(s)
+    // Cascade (demo): ignoring a contract quiets its open exception lines too.
+    if (action === 'IGNORE') {
+      const o = demoStore.quietOverrides.get()
+      for (const l of resolveExceptions(new Date()).lines) {
+        if (l.contractNumber !== contractNumber || l.isQuieted) continue
+        if (manufacturer && l.manufacturer !== manufacturer) continue
+        o[l.id] = { reason: `Contract ignored: ${trimmed}`, by: actor.fullName, at }
+      }
+      demoStore.quietOverrides.set(o)
+    }
     // Full audit trail (demo): every click is logged with who/when/why; Stage logs with no reason.
     const audit = demoStore.stagingAudit.get()
     audit[key] = [
