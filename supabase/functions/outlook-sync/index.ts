@@ -42,6 +42,13 @@ const CATEGORIES = ['EDI_845_DROP', 'CONTRACT_AMENDMENT', 'ROSTER_REQUEST', 'PRI
 /** Sweep guard rail (migration 0029): only Inbox items older than this are auto-resolved when missing from a batch. */
 const SWEEP_MIN_AGE_HOURS = 4
 
+/**
+ * Snapshot guard: the sweep only makes sense when the POST carries (most of) the Inbox.
+ * An arrival-triggered flow posts just the one new email — sweeping off that would resolve
+ * the entire real Inbox. Batches below this size skip the sweep entirely.
+ */
+const SWEEP_MIN_BATCH = 10
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 }
@@ -74,7 +81,14 @@ Deno.serve(async (req) => {
     return json({ error: 'Invalid JSON body.' }, 400)
   }
   const folder = String(body.folder ?? 'Inbox').trim() || 'Inbox'
-  const messages = Array.isArray(body.messages) ? body.messages : []
+  // The Get emails (V3) step returns the raw Graph envelope {"value": [...]} for shared
+  // mailboxes; accept both that and a bare array.
+  const rawMessages = Array.isArray(body.messages)
+    ? body.messages
+    : Array.isArray((body.messages as { value?: unknown } | undefined)?.value)
+      ? ((body.messages as { value: unknown[] }).value)
+      : []
+  const messages = rawMessages
   if (!messages.length) return json({ synced: 0, folder })
 
   const admin = createClient(supabaseUrl, serviceKey, {
@@ -119,9 +133,10 @@ Deno.serve(async (req) => {
   }
 
   // Inbox batch applied: resolve anything OPEN + still in the Inbox that this batch did not
-  // see (deleted, or moved to a folder the flow doesn't poll). 4h age gate inside the DB.
+  // see (deleted, or moved to a folder the flow doesn't poll). Only for snapshot-sized
+  // batches (see SWEEP_MIN_BATCH) — never for single-message arrival posts.
   let swept: number | null = null
-  if (folder === 'Inbox') {
+  if (folder === 'Inbox' && messages.length >= SWEEP_MIN_BATCH) {
     const { data, error: sweepError } = await admin.rpc('sweep_missing_inbox', {
       p_seen_ids: batchIds,
       p_min_age_hours: SWEEP_MIN_AGE_HOURS,
