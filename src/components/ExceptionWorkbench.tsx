@@ -523,7 +523,16 @@ export function ExceptionWorkbench(p: Props) {
                         {view === 'PRICING_845' && (
                           <>
                             <td className="td">
-                              <div className={cx('font-mono', l.reasonCode === 'INVALID_NDC' ? 'text-rose-300' : 'text-vx-300')}>{l.ndc || '(blank)'}</div>
+                              <div
+                                className={cx('font-mono', l.reasonCode === 'INVALID_NDC' ? 'text-rose-300' : 'text-emerald-300')}
+                                title={
+                                  l.reasonCode === 'INVALID_NDC'
+                                    ? 'NDC not in SAP product master (auto-quieted until rescan finds it)'
+                                    : 'NDC found in SAP product master'
+                                }
+                              >
+                                {l.ndc || '(blank)'}
+                              </div>
                               <div className="max-w-[220px] truncate text-[10.5px] text-slate-500">
                                 {l.sapProductNumber ? (
                                   <>
