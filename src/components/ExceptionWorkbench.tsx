@@ -259,7 +259,7 @@ export function ExceptionWorkbench(p: Props) {
   const exportCsv = () =>
     downloadCsv(
       `vektorrx-845-${view.toLowerCase()}.csv`,
-      ['id', 'category', 'reasonCode', 'severity', 'contractNumber', 'manufacturer', 'gpo', 'ndc', 'itemDescription', 'sapProductNumber', 'ediPrice', 'sapPrice', 'uom', 'customerName', 'customerAccount', 'fuzzyMatch', 'fuzzyMatchReason', 'fuzzySapName', 'deaNumber', 'hin', 'effectiveDate', 'expirationDate', 'batchId', 'receivedAt', 'isQuieted', 'quietReason', 'quietedBy', 'quietedAt', 'quietExpiresAt'],
+      ['id', 'category', 'reasonCode', 'severity', 'contractNumber', 'manufacturer', 'gpo', 'ndc', 'itemDescription', 'sapProductNumber', 'ediPrice', 'sapPrice', 'uom', 'customerName', 'customerAccount', 'tradeOrg', 'fuzzyMatch', 'fuzzyMatchReason', 'fuzzySapName', 'deaNumber', 'hin', 'effectiveDate', 'expirationDate', 'batchId', 'receivedAt', 'isQuieted', 'quietReason', 'quietedBy', 'quietedAt', 'quietExpiresAt'],
       visible as unknown as Record<string, unknown>[],
     )
 
@@ -430,6 +430,7 @@ export function ExceptionWorkbench(p: Props) {
                     {view === 'ROSTERING_845' && (
                       <>
                         <th className="th">Customer</th>
+                        <th className="th">Trade org #</th>
                         <th className="th">DEA</th>
                         <th className="th">HIN</th>
                       </>
@@ -548,6 +549,7 @@ export function ExceptionWorkbench(p: Props) {
                               <div>{l.customerName}</div>
                               <div className={cx('font-mono text-[10.5px]', l.reasonCode === 'INACTIVE_CUSTOMER' ? 'text-amber-300' : 'text-slate-500')}>{l.customerAccount}</div>
                             </td>
+                            <td className="td font-mono text-slate-300">{l.tradeOrg || '—'}</td>
                             <td className={cx('td font-mono', l.reasonCode === 'UNMATCHED_DEA' && 'text-rose-300')}>{l.deaNumber}</td>
                             <td className={cx('td font-mono', l.reasonCode === 'UNMATCHED_HIN' && 'text-rose-300')}>{l.hin}</td>
                           </>

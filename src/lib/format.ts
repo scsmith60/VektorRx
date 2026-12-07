@@ -6,6 +6,16 @@ export const fmtMoney = (n?: number) =>
   n === undefined ? '-' : n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 })
 export const fmtSigned = (n: number, digits = 2) => `${n > 0 ? '+' : ''}${n.toFixed(digits)}`
 
+/**
+ * SAP customer account for display / export: strip leading zeros, keep only accounts that
+ * then start with "1". Trade orgs (7…), sold-tos starting 2–9, and alpha codes are dropped.
+ */
+export function sapCustomerAccount(acct?: string | null): string | undefined {
+  if (!acct) return undefined
+  const trimmed = acct.replace(/^0+/, '')
+  return trimmed && /^1/.test(trimmed) ? trimmed : undefined
+}
+
 /** All whitespace-separated terms must appear somewhere in the haystack (case-insensitive). */
 export function matchesQuery(haystack: (string | undefined)[], query: string): boolean {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean)
@@ -30,6 +40,7 @@ export const exceptionHaystack = (l: Edi845ExceptionLine) => [
   l.reasonLabel,
   l.customerName,
   l.customerAccount,
+  l.tradeOrg,
   l.batchId,
   l.itemDescription,
   l.quietReason,

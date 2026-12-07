@@ -37,6 +37,7 @@ import type {
 import { DEFAULT_SCHEDULE } from '../lib/schedule'
 import { evaluateSync } from '../lib/syncHealth'
 import { buildExpirySummary } from '../lib/expiry'
+import { sapCustomerAccount } from '../lib/format'
 import { deriveConditions } from '../lib/quiet'
 import { isoDay } from '../lib/dates'
 import { requireSupabase } from '../lib/supabase'
@@ -126,7 +127,8 @@ const mapException = (r: Row): Edi845ExceptionLine => ({
   deaNumber: os(r.dea_number),
   hin: os(r.hin),
   customerName: os(r.customer_name),
-  customerAccount: os(r.customer_account),
+  customerAccount: sapCustomerAccount(os(r.customer_account)),
+  tradeOrg: os(r.trade_org),
   fuzzyMatch: Boolean(r.fuzzy_match),
   fuzzyMatchReason: os(r.fuzzy_match_reason),
   fuzzySapName: os(r.fuzzy_sap_name),

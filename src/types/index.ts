@@ -300,6 +300,8 @@ export interface Edi845ExceptionLine {
   hin?: string
   customerName?: string
   customerAccount?: string
+  /** Vistex trade org # (leading zeros trimmed). Roster lines only. */
+  tradeOrg?: string
 
   /** Party name matches a SAP customer but the HIN / DEA number does not (wrong-licensee suspect). */
   fuzzyMatch?: boolean
