@@ -486,27 +486,54 @@ export function ExceptionWorkbench(p: Props) {
                         <td className="td">
                           <div className="font-medium text-slate-100">
                             {l.reasonLabel}{' '}
-                            {l.fuzzyMatch && (
-                              <Badge
-                                tone="amber"
-                                title={`Possible match: ${
-                                  l.fuzzyMatchReason === 'NAME_AND_ADDRESS_MATCH'
-                                    ? 'name & street address match'
-                                    : l.fuzzyMatchReason === 'ADDRESS_MATCH'
-                                      ? 'street address matches'
-                                      : 'name matches'
-                                } SAP${l.fuzzySapName ? ` “${l.fuzzySapName}”` : ''} but HIN / DEA differs`}
-                              >
-                                {l.fuzzyMatchReason === 'ADDRESS_MATCH'
-                                  ? 'Possible addr match'
-                                  : l.fuzzyMatchReason === 'NAME_AND_ADDRESS_MATCH'
-                                    ? 'Possible name + addr'
-                                    : 'Possible name match'}
+                            {l.sourceAgent === 'mira' && (
+                              <Badge tone="violet" title="Digitized manual file via MIRA (not EDI 845)">
+                                Manual
                               </Badge>
+                            )}{' '}
+                            {l.fuzzyMatch && l.sourceAgent === 'mira' ? (
+                              <span className="inline-flex flex-wrap items-center gap-1 align-middle">
+                                <Badge
+                                  tone="amber"
+                                  title={`HIN/DEA does not match SAP${l.fuzzySapName ? ` “${l.fuzzySapName}”` : ''} — row linked by name/address`}
+                                >
+                                  ≠ license
+                                </Badge>
+                                {(l.fuzzyMatchReason === 'NAME_MATCH' || l.fuzzyMatchReason === 'NAME_AND_ADDRESS_MATCH') && (
+                                  <Badge tone="cyan" title={l.fuzzySapName ? `Name matches SAP “${l.fuzzySapName}”` : 'Name matches SAP customer'}>
+                                    name match
+                                  </Badge>
+                                )}
+                                {(l.fuzzyMatchReason === 'ADDRESS_MATCH' || l.fuzzyMatchReason === 'NAME_AND_ADDRESS_MATCH') && (
+                                  <Badge tone="cyan" title={l.fuzzySapName ? `Address matches SAP “${l.fuzzySapName}”` : 'Street + ZIP match SAP'}>
+                                    addr match
+                                  </Badge>
+                                )}
+                              </span>
+                            ) : (
+                              l.fuzzyMatch && (
+                                <Badge
+                                  tone="amber"
+                                  title={`Possible match: ${
+                                    l.fuzzyMatchReason === 'NAME_AND_ADDRESS_MATCH'
+                                      ? 'name & street address match'
+                                      : l.fuzzyMatchReason === 'ADDRESS_MATCH'
+                                        ? 'street address matches'
+                                        : 'name matches'
+                                  } SAP${l.fuzzySapName ? ` “${l.fuzzySapName}”` : ''} but HIN / DEA differs`}
+                                >
+                                  {l.fuzzyMatchReason === 'ADDRESS_MATCH'
+                                    ? 'Possible addr match'
+                                    : l.fuzzyMatchReason === 'NAME_AND_ADDRESS_MATCH'
+                                      ? 'Possible name + addr'
+                                      : 'Possible name match'}
+                                </Badge>
+                              )
                             )}
                           </div>
                           <div className="font-mono text-[10px] text-slate-500">
                             {l.reasonCode}
+                            {l.sourceAgent === 'mira' && <span className="ml-1.5 text-violet-300/80">mira</span>}
                             {l.isQuieted && view !== 'QUIETED' && (
                               <span className="ml-1.5 text-violet-300" title={`${l.quietReason} - ${l.quietedBy}`}>
                                 <VolumeX size={10} className="mr-0.5 inline" />

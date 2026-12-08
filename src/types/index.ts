@@ -309,10 +309,13 @@ export interface Edi845ExceptionLine {
 
   /** Party name matches a SAP customer but the HIN / DEA number does not (wrong-licensee suspect). */
   fuzzyMatch?: boolean
-  /** e.g. NAME_MATCH. */
+  /** e.g. NAME_MATCH | ADDRESS_MATCH | NAME_AND_ADDRESS_MATCH. */
   fuzzyMatchReason?: string
   /** SAP customer name the party name matched (number differs). */
   fuzzySapName?: string
+
+  /** vortex = EDI 845 agent; mira = digitized manual file. */
+  sourceAgent?: 'vortex' | 'mira' | 'traceplus' | 'manual'
 
   // quiet state (TracePulse-style)
   isQuieted: boolean

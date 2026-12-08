@@ -74,6 +74,8 @@ One row per rostered **member** (customer). Used when `kind = 'ROSTER'`.
 
 **VektorRx will check:** customer in SAP master, HIN/DEA match, on Vistex contract, member dates vs Vistex, contract loaded.
 
+If HIN/DEA is missing or wrong but **name and/or address** hit SAP, the exception still opens as unmatched and gets Query Center–style pills: **Manual**, **≠ license**, **name match** / **addr match** (informational — analyst does not pick a SAP account yet).
+
 ---
 
 ### 3. Pricing lines — `mira_staging_pricing_lines`

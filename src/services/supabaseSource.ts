@@ -132,6 +132,10 @@ const mapException = (r: Row): Edi845ExceptionLine => ({
   fuzzyMatch: Boolean(r.fuzzy_match),
   fuzzyMatchReason: os(r.fuzzy_match_reason),
   fuzzySapName: os(r.fuzzy_sap_name),
+  sourceAgent: (() => {
+    const a = os(r.source_agent)
+    return a === 'mira' || a === 'vortex' || a === 'traceplus' || a === 'manual' ? a : 'vortex'
+  })(),
   isQuieted: Boolean(r.is_quieted),
   quietReason: os(r.quiet_reason),
   quietedBy: os(r.quieted_by),
