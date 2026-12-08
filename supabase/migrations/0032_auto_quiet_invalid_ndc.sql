@@ -37,6 +37,7 @@ where not exists (
 );
 
 -- Backfill: quiet currently open INVALID_NDC lines that are not already quieted.
+-- Direct UPDATE (not apply_quiet_rule) — that RPC requires a manager JWT and fails in the SQL Editor.
 do $$
 declare
   rid uuid;
@@ -53,22 +54,16 @@ begin
     return;
   end if;
 
-  -- Prefer the apply_quiet_rule RPC when present (migration 0028); else direct update.
-  begin
-    n := public.apply_quiet_rule(rid);
-  exception
-    when undefined_function then
-      update public.edi845_exceptions e
-      set is_quieted = true,
-          quiet_reason = 'NDC not in SAP product master (or end-of-life) — waiting for material; rescan will reopen if actionable',
-          quiet_rule_id = rid,
-          quiet_expires_at = null
-      where e.reason_code = 'INVALID_NDC'
-        and e.category = 'PRICING_845'
-        and e.resolved_at is null
-        and not e.is_quieted;
-      get diagnostics n = row_count;
-  end;
+  update public.edi845_exceptions e
+  set is_quieted = true,
+      quiet_reason = 'NDC not in SAP product master (or end-of-life) — waiting for material; rescan will reopen if actionable',
+      quiet_rule_id = rid,
+      quiet_expires_at = null
+  where e.reason_code = 'INVALID_NDC'
+    and e.category = 'PRICING_845'
+    and e.resolved_at is null
+    and not e.is_quieted;
 
+  get diagnostics n = row_count;
   raise notice '0032: quieted % open INVALID_NDC line(s)', coalesce(n, 0);
 end $$;

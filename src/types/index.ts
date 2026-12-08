@@ -225,6 +225,8 @@ export type PricingExceptionCode =
   | 'PRODUCT_NOT_ON_CONTRACT'
   /** SAP/Vistex recon: product effective/expiration dates differ from SAP. */
   | 'PRODUCT_DATE_MISMATCH'
+  /** SAP status 40 (discontinued) but still loaded on Vistex with ProductValidTo > today. */
+  | 'DISCONTINUED_STILL_LOADED'
   /** SAP/Vistex recon: group contract dates differ from SAP. */
   | 'PRICE_CONTRACT_DATES'
 
