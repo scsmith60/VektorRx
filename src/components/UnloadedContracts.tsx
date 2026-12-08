@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Check, Clock, Eye, EyeOff, HelpCircle, Loader2, PauseCircle, RotateCcw, Search, X } from 'lucide-react'
+import { Check, Clock, Download, Eye, EyeOff, HelpCircle, Loader2, PauseCircle, RotateCcw, Search, X } from 'lucide-react'
 import type { StagingAction, StagingAuditRecord, StagingStatus, UnloadedContractRecord } from '../types'
-import { contractHaystack, fmtInt, matchesQuery } from '../lib/format'
+import { contractHaystack, downloadCsv, fmtInt, matchesQuery } from '../lib/format'
 import { formatDate, formatDateTime, relativeTime } from '../lib/dates'
 import { listStagingAudit } from '../services/vektorRxApi'
 import { Badge, EmptyState, Modal, SectionHeader } from './ui'
@@ -179,6 +179,32 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
     [ignoredRows],
   )
 
+  const exportCsv = () =>
+    downloadCsv(
+      showIgnored ? 'vektorrx-contracts-ignored.csv' : 'vektorrx-contracts-not-loaded.csv',
+      [
+        'contractNumber',
+        'manufacturer',
+        'gpo',
+        'effectiveDate',
+        'expirationDate',
+        'lineCount',
+        'pricingLineCount',
+        'rosterLineCount',
+        'source',
+        'sapStatus',
+        'detectedAt',
+        'stagingStatus',
+        'stagedBy',
+        'stagedAt',
+        'stagingReason',
+        'ignoreReason',
+        'ignoredLineCount',
+        'suggestedAction',
+      ],
+      rows as unknown as Record<string, unknown>[],
+    )
+
   const openReason = (c: UnloadedContractRecord, action: ReasonAction) => {
     setReasonTarget({ contract: c, action })
     setReason(c.stagingReason ?? c.ignoreReason ?? '')
@@ -231,6 +257,9 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
                 {!showIgnored && changedIgnoredCount > 0 && <Badge tone="amber">{changedIgnoredCount} changed</Badge>}
               </button>
             )}
+            <button className="btn" onClick={exportCsv} disabled={!rows.length} title="Export visible rows to CSV">
+              <Download size={13} /> CSV
+            </button>
             <Badge tone={showIgnored ? 'slate' : 'amber'}>
               {fmtInt(rows.reduce((n, c) => n + c.lineCount, 0))} {showIgnored ? 'lines ignored' : 'lines pending'}
             </Badge>

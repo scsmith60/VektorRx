@@ -193,9 +193,24 @@ function buildCallouts(
       detail: 'Review the top exception reason codes in the workbench for new noise or true data issues.',
     })
   }
+  // High-volume manufacturers only (at least 25% of the leader). Best/worst used to be
+  // independently sorted — when one mfr dominated the week, it became BOTH "loads cleanest"
+  // and "load bottleneck" at the same rate (e.g. Amgen 89.7% / 89.7%).
   const bigMfrs = mfrs.filter((m) => m.lines >= (mfrs[0]?.lines ?? 0) * 0.25)
-  const worst = [...bigMfrs].sort((a, b) => a.loadRate - b.loadRate)[0]
-  const best = [...bigMfrs].sort((a, b) => b.loadRate - a.loadRate)[0]
+  const best = [...bigMfrs].sort((a, b) => b.loadRate - a.loadRate || b.lines - a.lines)[0]
+  const unloaded = (m: ManufacturerVolume) => m.lines - m.loaded
+  const bottleneckPool = mfrs.filter(
+    (m) =>
+      m.lines > 0 &&
+      unloaded(m) > 0 &&
+      (!best || m.manufacturer !== best.manufacturer) &&
+      // Must be meaningfully worse than the cleanest win (or weak in absolute terms).
+      (best ? m.loadRate < best.loadRate - 0.02 : true) &&
+      (m.loadRate < 0.9 || unloaded(m) >= Math.max(50, (best?.lines ?? 0) * 0.05)),
+  )
+  const worst = [...bottleneckPool].sort(
+    (a, b) => unloaded(b) - unloaded(a) || a.loadRate - b.loadRate,
+  )[0]
   if (best) {
     callouts.push({
       tone: 'win',
@@ -207,7 +222,7 @@ function buildCallouts(
     callouts.push({
       tone: 'bottleneck',
       title: `${worst.manufacturer} is the load bottleneck (${pct(worst.loadRate)})`,
-      detail: `${num(worst.lines - worst.loaded)} lines not loaded across ${num(worst.lines)} received (${worst.gpo}).`,
+      detail: `${num(unloaded(worst))} lines not loaded across ${num(worst.lines)} received (${worst.gpo}).`,
     })
   }
   const worstDay = active.reduce((a, b) => (b.failed > a.failed ? b : a))
