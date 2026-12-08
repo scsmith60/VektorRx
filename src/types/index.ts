@@ -122,7 +122,7 @@ export interface Edi845LoadStats {
 /* Contracts not loaded                                                */
 /* ------------------------------------------------------------------ */
 
-export type ContractSource = 'EDI_845' | 'EMAIL' | 'PORTAL'
+export type ContractSource = 'EDI_845' | 'EMAIL' | 'PORTAL' | 'MIRA'
 export type SapPostingStatus = 'MISSING' | 'UNPOSTED' | 'PARTIAL'
 export type StagingStatus = 'NOT_STAGED' | 'STAGED' | 'ON_HOLD' | 'INFO_REQUESTED' | 'IGNORED'
 export type StagingAction = 'STAGE_FOR_LOAD' | 'UNSTAGE' | 'HOLD' | 'REQUEST_INFO' | 'IGNORE' | 'REACTIVATE'
@@ -227,6 +227,8 @@ export type PricingExceptionCode =
   | 'PRODUCT_DATE_MISMATCH'
   /** SAP status 40 (discontinued) but still loaded on Vistex with ProductValidTo > today. */
   | 'DISCONTINUED_STILL_LOADED'
+  /** Contract control # not present in Vistex chargeback (EDI or MIRA manual). */
+  | 'CONTRACT_NOT_LOADED'
   /** SAP/Vistex recon: group contract dates differ from SAP. */
   | 'PRICE_CONTRACT_DATES'
 

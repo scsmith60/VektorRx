@@ -28,6 +28,7 @@ export const EXCEPTION_CODES: Record<ExceptionCode, { category: ExceptionCategor
   PRODUCT_NOT_ON_CONTRACT: { category: 'PRICING_845', label: 'Product not on SAP contract', severity: 'HIGH' },
   PRODUCT_DATE_MISMATCH: { category: 'PRICING_845', label: 'Product dates differ from SAP', severity: 'MEDIUM' },
   DISCONTINUED_STILL_LOADED: { category: 'PRICING_845', label: 'Disc. still on contract', severity: 'MEDIUM' },
+  CONTRACT_NOT_LOADED: { category: 'PRICING_845', label: 'Contract not loaded in SAP', severity: 'HIGH' },
   PRICE_CONTRACT_DATES: { category: 'PRICING_845', label: 'Contract dates differ from SAP (pricing)', severity: 'MEDIUM' },
   CUSTOMER_NOT_ON_CONTRACT: { category: 'ROSTERING_845', label: 'Customer not on SAP contract', severity: 'HIGH' },
   ROSTER_CONTRACT_DATES: { category: 'ROSTERING_845', label: 'Contract dates differ from SAP (roster)', severity: 'MEDIUM' },

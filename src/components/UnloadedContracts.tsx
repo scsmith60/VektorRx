@@ -23,7 +23,7 @@ const STATUS_LABEL: Record<StagingStatus, string> = {
   IGNORED: 'Ignored',
 }
 
-const SOURCE_LABEL = { EDI_845: 'EDI 845', EMAIL: 'Email drop', PORTAL: 'GPO portal' } as const
+const SOURCE_LABEL = { EDI_845: 'EDI 845', EMAIL: 'Email drop', PORTAL: 'GPO portal', MIRA: 'MIRA manual' } as const
 
 const IGNORE_PRESETS = [
   "We don't deal with this GPO",
