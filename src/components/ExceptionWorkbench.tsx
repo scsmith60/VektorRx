@@ -524,11 +524,18 @@ export function ExceptionWorkbench(p: Props) {
                           <>
                             <td className="td">
                               <div
-                                className={cx('font-mono', l.reasonCode === 'INVALID_NDC' ? 'text-rose-300' : 'text-emerald-300')}
+                                className={cx(
+                                  'font-mono',
+                                  l.reasonCode === 'INVALID_NDC' || l.reasonCode === 'DISCONTINUED_STILL_LOADED'
+                                    ? 'text-rose-300'
+                                    : 'text-emerald-300',
+                                )}
                                 title={
                                   l.reasonCode === 'INVALID_NDC'
-                                    ? 'NDC not in SAP product master (auto-quieted until rescan finds it)'
-                                    : 'NDC found in SAP product master'
+                                    ? 'NDC not in SAP product master / discontinued (auto-quieted until rescan finds an active material)'
+                                    : l.reasonCode === 'DISCONTINUED_STILL_LOADED'
+                                      ? 'Discontinued in SAP but still loaded on Vistex contract'
+                                      : 'NDC found in SAP product master'
                                 }
                               >
                                 {l.ndc || '(blank)'}
