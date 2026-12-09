@@ -69,7 +69,7 @@ One row per rostered **member** (customer). Used when `kind = 'ROSTER'`.
 | `party_zip` | text | no | |
 | `member_effective` | date | yes | Member start on this contract `YYYY-MM-DD` |
 | `member_expiration` | date | yes | Member end `YYYY-MM-DD` |
-| `trade_org` | text | no | If present on the file |
+| `trade_org` | text | no | Leave null/blank. VektorRx sets Trade Org from SAP/Vistex (`7xxxxx`) when the customer matches — do not send class-of-trade text |
 | `notes` | text | no | Free text |
 
 **VektorRx will check:** customer in SAP master, HIN/DEA match, on Vistex contract, member dates vs Vistex, contract loaded.

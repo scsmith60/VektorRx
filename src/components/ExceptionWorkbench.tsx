@@ -601,7 +601,12 @@ export function ExceptionWorkbench(p: Props) {
                               <div>{l.customerName}</div>
                               <div className={cx('font-mono text-[10.5px]', l.reasonCode === 'INACTIVE_CUSTOMER' ? 'text-amber-300' : 'text-slate-500')}>{l.customerAccount}</div>
                             </td>
-                            <td className="td font-mono text-slate-300">{l.tradeOrg || '—'}</td>
+                            <td
+                              className="td font-mono text-slate-300"
+                              title={l.tradeOrg && !/^7\d{3,}$/.test(l.tradeOrg.replace(/^0+/, '')) ? `Ignored non-TradeOrg value: ${l.tradeOrg}` : undefined}
+                            >
+                              {l.tradeOrg && /^7\d{3,}$/.test(l.tradeOrg.replace(/^0+/, '')) ? l.tradeOrg.replace(/^0+/, '') : '—'}
+                            </td>
                             <td className={cx('td font-mono', l.reasonCode === 'UNMATCHED_DEA' && 'text-rose-300')}>{l.deaNumber}</td>
                             <td className={cx('td font-mono', l.reasonCode === 'UNMATCHED_HIN' && 'text-rose-300')}>{l.hin}</td>
                           </>
