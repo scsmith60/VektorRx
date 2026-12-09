@@ -46,7 +46,7 @@ export interface EmailItem {
   contractNumber?: string
   /** Mailbox folder the message physically sits in right now (Graph parentFolder displayName). */
   currentFolder: string
-  /** First time the message was seen in the Archive folder. */
+  /** First time the message was seen outside the Inbox (any filed folder). */
   archivedAt?: string
   /** When the message last changed folders (drives "time in current folder"). */
   lastFolderChangeAt?: string
@@ -82,9 +82,9 @@ export interface EmailSummaryMetric {
   /* Folder lifecycle (Graph delta feed) */
   /** Open items sitting outside the Inbox, grouped by folder — hidden work. */
   stuckByFolder: { folder: string; count: number }[]
-  /** Avg received -> archived for items that reached the Archive (null when none). */
+  /** Avg received -> left-Inbox for items filed out of Inbox (null when none). */
   avgReceivedToArchivedHours: number | null
-  /** Resolved items never archived — still cluttering the Inbox. */
+  /** Resolved but still in the Inbox folder — folder hygiene. */
   resolvedUnarchived: number
   /** Avg received -> resolved ("left the Inbox") in hours (null when none resolved). */
   avgTimeToResolveHours: number | null
@@ -430,6 +430,15 @@ export interface PeriodHighlight {
  */
 export type SyncState = 'LIVE' | 'SYNCING' | 'STALE' | 'OFFLINE' | 'ERROR' | 'DEMO'
 
+/** MIRA manual staging inbox on Supabase (agent polls → exceptions / archive). */
+export interface MiraStagingHealth {
+  pending: number
+  processing: number
+  error: number
+  /** Newest error_message among error batches, if any. */
+  latestError?: string
+}
+
 export interface SyncStatus {
   state: SyncState
   /** When data was last refreshed successfully. */
@@ -438,6 +447,8 @@ export interface SyncStatus {
   lastHeartbeatAt?: string
   source: IngestSource
   message?: string
+  /** Manual email loads waiting in / failing in mira_staging_batches. */
+  miraStaging?: MiraStagingHealth
 }
 
 /** How often the Vortex agent refreshes EDI 845 data. Set in the Command Center, read by the agent. */

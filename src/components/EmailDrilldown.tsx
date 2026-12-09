@@ -81,10 +81,10 @@ export function EmailDrilldown({ email, movements, onClose }: { email: EmailSumm
         )}
         {email.avgReceivedToArchivedHours !== null && (
           <Badge tone="cyan">
-            avg received -&gt; archived: {email.avgReceivedToArchivedHours < 48 ? `${Math.round(email.avgReceivedToArchivedHours)}h` : `${Math.round(email.avgReceivedToArchivedHours / 24)}d`}
+            avg received -&gt; left inbox: {email.avgReceivedToArchivedHours < 48 ? `${Math.round(email.avgReceivedToArchivedHours)}h` : `${Math.round(email.avgReceivedToArchivedHours / 24)}d`}
           </Badge>
         )}
-        {email.resolvedUnarchived > 0 && <Badge tone="amber">{email.resolvedUnarchived} resolved, never archived</Badge>}
+        {email.resolvedUnarchived > 0 && <Badge tone="amber">{email.resolvedUnarchived} resolved, still in inbox</Badge>}
       </div>
       <div className="relative mb-2.5 w-full max-w-md">
         <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />

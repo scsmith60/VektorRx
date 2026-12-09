@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AlertTriangle, Check, ChevronDown, KeyRound, Loader2, LogOut, Moon, RefreshCw, Sun } from 'lucide-react'
-import type { AppUser, SyncStatus, Timeframe } from '../types'
+import type { AppUser, MiraStagingHealth, SyncStatus, Timeframe } from '../types'
 import type { Permissions } from '../auth/roles'
 import { ROLE_LABELS } from '../auth/roles'
 import { relativeTime } from '../lib/dates'
@@ -14,6 +14,8 @@ interface Props {
   onTimeframe: (t: Timeframe) => void
   showQuieted: boolean
   onShowQuieted: (v: boolean) => void
+  /** Only the 845 Exceptions workbench uses this toggle — hide it on other tabs. */
+  showExceptionVisibility?: boolean
   sync?: SyncStatus
   mode?: 'SUPABASE' | 'DEMO'
   refreshing: boolean
@@ -43,6 +45,79 @@ const SYNC_NOTICE: Partial<Record<SyncStatus['state'], { title: string; tone: st
   ERROR: { title: 'The last refresh failed', tone: 'border-rose-500/40 bg-rose-500/10 text-rose-200' },
 }
 
+/** Compact Manual-staging pill — same silhouette as the Live chip; violet = queue, rose = fail. */
+function MiraStagingChip({ mira }: { mira: MiraStagingHealth }) {
+  const { pending, processing, error, latestError } = mira
+  const queued = pending + processing
+  if (error <= 0 && queued <= 0) return null
+
+  const failing = error > 0
+  const tip = failing
+    ? [latestError, queued > 0 ? `${queued} still queued` : null, 'Auto-retries about every 5 min']
+        .filter(Boolean)
+        .join(' · ')
+    : `${queued} manual batch${queued === 1 ? '' : 'es'} waiting for the Vortex agent`
+
+  return (
+    <div
+      role={failing ? 'alert' : 'status'}
+      aria-live="polite"
+      title={tip}
+      className={cx(
+        'group relative flex max-w-[min(100%,22rem)] items-center gap-2 overflow-hidden rounded-md border px-2.5 py-1.5 transition',
+        failing
+          ? 'border-rose-500/35 bg-gradient-to-r from-rose-500/15 via-obsidian-850 to-obsidian-850 shadow-[inset_3px_0_0_0_rgb(244_63_94)]'
+          : 'border-violet-500/30 bg-gradient-to-r from-violet-500/12 via-obsidian-850 to-obsidian-850 shadow-[inset_3px_0_0_0_rgb(139_92_246)]',
+      )}
+    >
+      <span
+        className={cx(
+          'h-2 w-2 shrink-0 rounded-full',
+          failing ? 'bg-rose-400 anim-pulse-ring' : processing > 0 ? 'bg-vx-400 animate-pulse' : 'bg-violet-400 anim-pulse-ring',
+        )}
+      />
+      <div className="min-w-0 leading-tight">
+        <div className="flex items-center gap-1.5">
+          <span
+            className={cx(
+              'chip !px-1.5 !py-px text-[9px] font-semibold uppercase tracking-[0.12em]',
+              failing ? 'bg-rose-500/20 text-rose-200 ring-1 ring-rose-500/35' : 'bg-violet-500/20 text-violet-200 ring-1 ring-violet-500/35',
+            )}
+          >
+            Manual
+          </span>
+          <span className={cx('text-[11px] font-semibold', failing ? 'text-rose-100' : 'text-slate-200')}>
+            {failing ? 'staging failed' : processing > 0 ? 'processing' : 'in staging'}
+          </span>
+        </div>
+        <div className={cx('truncate text-[10px] tabular-nums', failing ? 'text-rose-200/75' : 'text-slate-500')}>
+          {failing ? (
+            <>
+              <span className="font-medium text-rose-200/90">{error}</span> error
+              {queued > 0 ? (
+                <>
+                  {' · '}
+                  <span className="text-slate-400">{queued}</span> queued
+                </>
+              ) : null}
+              {' · '}
+              <span className="text-slate-500">retry ~5m</span>
+            </>
+          ) : (
+            <>
+              <span className="font-medium text-violet-200/90">{queued}</span> batch{queued === 1 ? '' : 'es'}
+              {processing > 0 ? ' · agent working' : ' · next tick'}
+            </>
+          )}
+        </div>
+      </div>
+      {failing && latestError ? (
+        <span className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-rose-400/50 to-transparent opacity-70" />
+      ) : null}
+    </div>
+  )
+}
+
 export function CommandBar({ ...p }: Props) {
   const [, tick] = useState(0)
   const [profileOpen, setProfileOpen] = useState(false)
@@ -67,6 +142,7 @@ export function CommandBar({ ...p }: Props) {
   }, [profileOpen])
   const style = p.sync ? SYNC_STYLE[p.sync.state] : undefined
   const notice = p.sync ? SYNC_NOTICE[p.sync.state] : undefined
+  const mira = p.sync?.miraStaging
   const subtitle = !p.sync
     ? 'awaiting data'
     : p.sync.state === 'OFFLINE'
@@ -105,6 +181,8 @@ export function CommandBar({ ...p }: Props) {
             <div className="text-[10px] text-slate-500">{subtitle}</div>
           </div>
         </div>
+
+        {mira ? <MiraStagingChip mira={mira} /> : null}
 
         <button className="btn" onClick={p.onRefresh} disabled={p.refreshing} title="Reload dashboard data (R)">
           <RefreshCw size={13} className={cx(p.refreshing && 'animate-spin')} /> Refresh
@@ -198,19 +276,24 @@ export function CommandBar({ ...p }: Props) {
         {passwordOpen && <ChangePasswordDialog onClose={() => setPasswordOpen(false)} onChange={p.onChangePassword} />}
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 border-t border-obsidian-700/60 px-4 py-2">
-        {/* Search lives inside the table it filters — see ExceptionWorkbench / UnloadedContracts / EmailDrilldown. */}
-        <Segmented
-          label="Exception visibility"
-          value={p.showQuieted ? 'ALL' : 'ACTIVE'}
-          onChange={(v) => p.onShowQuieted(v === 'ALL')}
-          options={[
-            { value: 'ACTIVE', label: 'Active Exceptions Only' },
-            { value: 'ALL', label: 'Show Quieted Lines' },
-          ]}
-        />
-        {p.mode === 'DEMO' && <span className="chip bg-violet-500/15 text-violet-300 ring-1 ring-violet-500/30">Demo mode - localStorage persistence</span>}
-      </div>
+      {(p.showExceptionVisibility || p.mode === 'DEMO') && (
+        <div className="flex flex-wrap items-center gap-3 border-t border-obsidian-700/60 px-4 py-2">
+          {p.showExceptionVisibility && (
+            <Segmented
+              label="Exception visibility"
+              value={p.showQuieted ? 'ALL' : 'ACTIVE'}
+              onChange={(v) => p.onShowQuieted(v === 'ALL')}
+              options={[
+                { value: 'ACTIVE', label: 'Active Exceptions Only' },
+                { value: 'ALL', label: 'Show Quieted Lines' },
+              ]}
+            />
+          )}
+          {p.mode === 'DEMO' && (
+            <span className="chip bg-violet-500/15 text-violet-300 ring-1 ring-violet-500/30">Demo mode - localStorage persistence</span>
+          )}
+        </div>
+      )}
     </header>
   )
 }

@@ -40,9 +40,9 @@
  *   parentFolderId      -> "where it physically is right now"
  *
  * Metrics that fall out of this (aggregate.ts):
- *   received -> archived elapsed        avg time to clear the inbox
- *   open + folder != Inbox              stuck / hidden work (Junk, To Process, Archive-unresolved)
- *   resolved + never archived           folder hygiene
+ *   received -> left Inbox              avg time to clear the inbox (any filed folder)
+ *   open + folder != Inbox              stuck / hidden work (Junk, To Process, etc.)
+ *   resolved + still in Inbox           folder hygiene
  *   time since last folder change       "sitting untouched for N days"
  *
  * This module is intentionally a STUB: implement `fetchOutlookMessages()` inside your
@@ -127,7 +127,8 @@ export function mapGraphMessage(m: GraphMessage, folderMap: Record<string, strin
     category: classifyEmail(m),
     status: 'OPEN',
     currentFolder: folder,
-    archivedAt: folder === 'Archive' ? changedAt : undefined,
+    // Any non-Inbox folder counts as cleared (team files to manufacturer / GPO folders).
+    archivedAt: folder !== 'Inbox' ? changedAt : undefined,
     lastFolderChangeAt: changedAt,
   }
 }

@@ -104,18 +104,18 @@ export function KpiStrip({ snapshot: s, activeCounts, onNavigate, onOpenEmails }
             </Badge>
           ))}
           {email.avgReceivedToArchivedHours !== null && (
-            <Badge tone="slate" title="Avg time from received to first seen in Archive">
-              avg to archive {fmtHours(email.avgReceivedToArchivedHours)}
+            <Badge tone="slate" title="Avg time from received until first seen outside the Inbox">
+              avg to clear inbox {fmtHours(email.avgReceivedToArchivedHours)}
             </Badge>
           )}
           {email.avgTimeToResolveHours !== null && (
-            <Badge tone="cyan" title="Avg time from received until the email left the Inbox (resolved)">
+            <Badge tone="cyan" title="Avg time from received until marked resolved (left Inbox)">
               avg to handle {fmtHours(email.avgTimeToResolveHours)}
             </Badge>
           )}
           {email.resolvedUnarchived > 0 && (
-            <Badge tone="amber" title="Resolved but never moved out of the Inbox">
-              {fmtInt(email.resolvedUnarchived)} never archived
+            <Badge tone="amber" title="Marked resolved but still sitting in the Inbox folder">
+              {fmtInt(email.resolvedUnarchived)} resolved, still in inbox
             </Badge>
           )}
         </div>

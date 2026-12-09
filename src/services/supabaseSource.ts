@@ -251,18 +251,50 @@ function chunk<T>(arr: T[], size: number): T[][] {
  * Health of the EDI 845 pipeline only. Heartbeats from other writers (e.g. the 'outlook-flow' email feed)
  * are deliberately ignored here - they say nothing about whether the Vortex agent is alive.
  */
+async function loadMiraStagingHealth(): Promise<SyncStatus['miraStaging']> {
+  const sb = requireSupabase()
+  const { data, error } = await sb
+    .from('mira_staging_batches')
+    .select('status,error_message,updated_at')
+    .in('status', ['pending', 'processing', 'error'])
+    .order('updated_at', { ascending: false })
+    .limit(200)
+  // Table missing / RLS — treat as empty so EDI sync health still loads.
+  if (error) return undefined
+  const rows = (data ?? []) as Row[]
+  let pending = 0
+  let processing = 0
+  let errorCount = 0
+  let latestError: string | undefined
+  for (const r of rows) {
+    const st = s(r.status)
+    if (st === 'pending') pending += 1
+    else if (st === 'processing') processing += 1
+    else if (st === 'error') {
+      errorCount += 1
+      if (!latestError) {
+        const msg = os(r.error_message)
+        if (msg) latestError = msg
+      }
+    }
+  }
+  if (pending + processing + errorCount === 0) return { pending: 0, processing: 0, error: 0 }
+  return { pending, processing, error: errorCount, latestError }
+}
+
 async function loadSync(): Promise<SyncStatus> {
   const sb = requireSupabase()
-  const [hb, pending, sched] = await Promise.all([
+  const [hb, pending, sched, miraStaging] = await Promise.all([
     sb.from('agent_heartbeats').select('agent,last_seen,status,message').eq('agent', 'vortex').maybeSingle(),
     sb.from('sync_requests').select('id', { count: 'exact', head: true }).in('status', ['REQUESTED', 'RUNNING']),
     sb.from('agent_schedule').select('*').eq('id', 1).maybeSingle(),
+    loadMiraStagingHealth(),
   ])
   fail(hb.error)
   const h = hb.data as Row | null
   // A missing schedule table (migration 0004 not run) just disables the stale-data check.
   const sc = sched.error ? null : (sched.data as Row | null)
-  return evaluateSync({
+  const status = evaluateSync({
     heartbeat: h ? { lastSeen: iso(h.last_seen), status: s(h.status), message: os(h.message) } : null,
     schedule: sc
       ? {
@@ -275,6 +307,7 @@ async function loadSync(): Promise<SyncStatus> {
       : null,
     pendingRequests: pending.count ?? 0,
   })
+  return miraStaging ? { ...status, miraStaging } : status
 }
 
 export const supabaseSource: DataSource = {

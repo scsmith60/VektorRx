@@ -275,14 +275,14 @@ function genEmails(now: Date): { emails: EmailItem[]; movements: EmailMovement[]
         movements.push({ messageId: id, fromFolder: 'Inbox', toFolder: dest, movedAt: moved.toISOString() })
         currentFolder = dest
         lastFolderChangeAt = moved
-        if (dest === 'Archive') archivedAt = moved
+        if (dest !== 'Inbox') archivedAt = moved
       } else if (ageH >= 24 && r() < 0.35) {
         const stuckIn = pick(r, STUCK_FOLDERS)
         const moved = new Date(received.getTime() + int(r, 2, Math.max(3, Math.min(48, Math.floor(ageH)))) * HOUR_MS)
         movements.push({ messageId: id, fromFolder: 'Inbox', toFolder: stuckIn, movedAt: moved.toISOString() })
         currentFolder = stuckIn
         lastFolderChangeAt = moved
-        if (stuckIn === 'Archive') archivedAt = moved
+        if (stuckIn !== 'Inbox') archivedAt = moved
       }
 
       out.push({

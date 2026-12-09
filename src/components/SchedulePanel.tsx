@@ -86,6 +86,7 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
   }
 
   const agentTone = sync?.state === 'LIVE' || sync?.state === 'SYNCING' || sync?.state === 'DEMO' ? 'emerald' : sync?.state === 'ERROR' || sync?.state === 'OFFLINE' ? 'rose' : 'amber'
+  const miraStaging = sync?.miraStaging
 
   return (
     <section className="panel overflow-hidden">
@@ -295,6 +296,40 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
               </p>
             )}
           </div>
+
+          {miraStaging && (miraStaging.error > 0 || miraStaging.pending + miraStaging.processing > 0) && (
+            <div
+              className={
+                miraStaging.error > 0
+                  ? 'overflow-hidden rounded-md border border-rose-500/30 bg-gradient-to-br from-rose-500/10 via-obsidian-850 to-obsidian-850 p-3 shadow-[inset_3px_0_0_0_rgb(244_63_94)]'
+                  : 'overflow-hidden rounded-md border border-violet-500/25 bg-gradient-to-br from-violet-500/10 via-obsidian-850 to-obsidian-850 p-3 shadow-[inset_3px_0_0_0_rgb(139_92_246)]'
+              }
+            >
+              <div className="mb-2 flex items-center gap-2">
+                <span className="panel-title">Manual staging</span>
+                <Badge tone="violet" title="Digitized email / file loads via MIRA — not EDI 845">
+                  Manual
+                </Badge>
+                {miraStaging.error > 0 ? <Badge tone="rose">{miraStaging.error} failed</Badge> : null}
+                {miraStaging.processing > 0 ? <Badge tone="cyan">{miraStaging.processing} running</Badge> : null}
+                {miraStaging.pending > 0 ? <Badge tone="slate">{miraStaging.pending} pending</Badge> : null}
+              </div>
+              {miraStaging.error > 0 ? (
+                <>
+                  <p className="text-[11px] leading-relaxed text-rose-200/90">
+                    {miraStaging.latestError ?? 'Batch failed on the VPN agent.'}
+                  </p>
+                  <p className="mt-1.5 text-[10px] uppercase tracking-[0.14em] text-slate-500">
+                    Auto-retry every ~5 min · no SQL reset needed
+                  </p>
+                </>
+              ) : (
+                <p className="text-[11px] leading-relaxed text-slate-400">
+                  Waiting for the Vortex agent tick on the VPN laptop. Same exception rules as EDI once processed.
+                </p>
+              )}
+            </div>
+          )}
           <div className="rounded-md border border-obsidian-600 bg-obsidian-850 p-3">
             <div className="panel-title mb-1">Last scheduled run</div>
             {saved.lastRunAt ? (

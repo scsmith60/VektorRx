@@ -335,6 +335,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
         onTimeframe={(t: Timeframe) => updatePrefs({ timeframe: t })}
         showQuieted={prefs.showQuieted}
         onShowQuieted={(v) => updatePrefs({ showQuieted: v })}
+        showExceptionVisibility={tab === 'exceptions'}
         sync={snapshot?.sync}
         mode={snapshot?.mode ?? dataMode}
         refreshing={refreshing}

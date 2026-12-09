@@ -62,13 +62,15 @@ export function buildEmailSummary(emails: EmailItem[], timeframe: Timeframe, now
       for (const e of openItems) if (e.currentFolder !== 'Inbox') by.set(e.currentFolder, (by.get(e.currentFolder) ?? 0) + 1)
       return [...by.entries()].map(([folder, count]) => ({ folder, count })).sort((a, b) => b.count - a.count)
     })(),
+    // archivedAt = first time seen outside Inbox (any folder), not Archive-only.
     avgReceivedToArchivedHours: (() => {
       const deltas = inScope
         .filter((e): e is EmailItem & { archivedAt: string } => Boolean(e.archivedAt))
         .map((e) => (new Date(e.archivedAt).getTime() - new Date(e.receivedAt).getTime()) / HOUR_MS)
       return deltas.length ? deltas.reduce((n, d) => n + d, 0) / deltas.length : null
     })(),
-    resolvedUnarchived: inScope.filter((e) => e.status === 'RESOLVED' && !e.archivedAt).length,
+    // Still marked RESOLVED but sitting in Inbox — true folder hygiene issue.
+    resolvedUnarchived: inScope.filter((e) => e.status === 'RESOLVED' && e.currentFolder === 'Inbox').length,
     avgTimeToResolveHours: (() => {
       const deltas = inScope
         .filter((e): e is EmailItem & { resolvedAt: string } => e.status === 'RESOLVED' && Boolean(e.resolvedAt))
