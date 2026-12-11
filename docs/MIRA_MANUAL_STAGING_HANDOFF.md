@@ -105,9 +105,10 @@ One row per **NDC / price** line. Used when `kind = 'PRICING'`.
 You only send `contract_number` (+ optional header dates).  
 VektorRx checks whether that control # is **loaded in Vistex**. If not:
 
-- Shows on **Contracts Not Loaded**
+- Shows on **Contracts Not Loaded** (`source = MIRA`)
 - Raises `CONTRACT_NOT_LOADED` in the workbench  
-You do **not** send a separate “contracts” staging table.
+
+When the same control # later appears in Vistex, VektorRx **drops it from Contracts Not Loaded** automatically (same AUTO_LOADED close-out as EDI — Stage not required). You do **not** send a separate “contracts” staging table.
 
 ---
 
