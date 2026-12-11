@@ -115,10 +115,15 @@ interface Props {
   onStage: (contractNumber: string, action: StagingAction, reason?: string, manufacturer?: string) => void
 }
 
+function rowKey(c: UnloadedContractRecord): string {
+  return `${c.contractNumber}\0${c.manufacturer}`
+}
+
 export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
   const [query, setQuery] = useState('')
   const [showIgnored, setShowIgnored] = useState(false)
-  const [reasonTarget, setReasonTarget] = useState<{ contract: UnloadedContractRecord; action: ReasonAction } | null>(null)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [reasonTarget, setReasonTarget] = useState<{ contracts: UnloadedContractRecord[]; action: ReasonAction } | null>(null)
   const [reason, setReason] = useState('')
   const [historyTarget, setHistoryTarget] = useState<UnloadedContractRecord | null>(null)
   const [history, setHistory] = useState<StagingAuditRecord[] | null>(null)
@@ -156,6 +161,21 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
       return r * m || a.contractNumber.localeCompare(b.contractNumber, undefined, { numeric: true })
     })
   }, [baseRows, sort])
+
+  // Drop selections that left the visible set (tab / search / ignore).
+  useEffect(() => {
+    const visible = new Set(rows.map(rowKey))
+    setSelected((prev) => {
+      let changed = false
+      const next = new Set<string>()
+      for (const k of prev) {
+        if (visible.has(k)) next.add(k)
+        else changed = true
+      }
+      return changed ? next : prev
+    })
+  }, [rows])
+
   const toggleSort = (key: SortKey) =>
     setSort((s) => (s?.key === key ? (s.dir === 'asc' ? { key, dir: 'desc' } : null) : { key, dir: 'asc' }))
   const SortTh = ({ k, label, className }: { k: SortKey; label: string; className?: string }) => {
@@ -178,6 +198,22 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
     () => ignoredRows.filter((c) => c.ignoredLineCount !== undefined && c.lineCount > c.ignoredLineCount).length,
     [ignoredRows],
   )
+
+  const selectedRows = useMemo(() => rows.filter((c) => selected.has(rowKey(c))), [rows, selected])
+  const allSelected = rows.length > 0 && rows.every((c) => selected.has(rowKey(c)))
+  const toggleRow = (c: UnloadedContractRecord) => {
+    const k = rowKey(c)
+    setSelected((s) => {
+      const n = new Set(s)
+      if (n.has(k)) n.delete(k)
+      else n.add(k)
+      return n
+    })
+  }
+  const toggleAll = () => {
+    if (allSelected) setSelected(new Set())
+    else setSelected(new Set(rows.map(rowKey)))
+  }
 
   const exportCsv = () =>
     downloadCsv(
@@ -205,18 +241,25 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
       rows as unknown as Record<string, unknown>[],
     )
 
-  const openReason = (c: UnloadedContractRecord, action: ReasonAction) => {
-    setReasonTarget({ contract: c, action })
-    setReason(c.stagingReason ?? c.ignoreReason ?? '')
+  const openReason = (contracts: UnloadedContractRecord[], action: ReasonAction) => {
+    if (!contracts.length) return
+    setReasonTarget({ contracts, action })
+    setReason(contracts.length === 1 ? contracts[0].stagingReason ?? contracts[0].ignoreReason ?? '' : '')
   }
 
   const submitReason = (e: FormEvent) => {
     e.preventDefault()
     if (!reasonTarget || !reason.trim()) return
-    onStage(reasonTarget.contract.contractNumber, reasonTarget.action, reason.trim(), reasonTarget.contract.manufacturer)
+    const trimmed = reason.trim()
+    for (const c of reasonTarget.contracts) {
+      onStage(c.contractNumber, reasonTarget.action, trimmed, c.manufacturer)
+    }
     setReasonTarget(null)
     setReason('')
+    setSelected(new Set())
   }
+
+  const bulkLines = selectedRows.reduce((n, c) => n + c.lineCount, 0)
 
   return (
     <section className="panel overflow-hidden">
@@ -266,6 +309,38 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
           </div>
         }
       />
+
+      {selectedRows.length > 0 && canStage && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-obsidian-700/70 bg-vx-500/5 px-4 py-2 text-xs">
+          <span className="text-slate-300">
+            <b className="text-slate-100">{selectedRows.length}</b> selected
+            <span className="text-slate-500"> · {fmtInt(bulkLines)} lines</span>
+          </span>
+          {showIgnored ? (
+            <button
+              type="button"
+              className="btn btn-primary !py-1"
+              onClick={() => openReason(selectedRows, 'REACTIVATE')}
+              title="Reactivate all selected contracts with one reason"
+            >
+              <RotateCcw size={12} /> Reactivate {selectedRows.length}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary !py-1"
+              onClick={() => openReason(selectedRows, 'IGNORE')}
+              title="Ignore all selected contracts with one reason (suppresses on future syncs)"
+            >
+              <EyeOff size={12} /> Ignore {selectedRows.length}
+            </button>
+          )}
+          <button type="button" className="btn !py-1" onClick={() => setSelected(new Set())}>
+            Clear
+          </button>
+        </div>
+      )}
+
       <div className="max-h-[62vh] overflow-auto">
         {rows.length === 0 ? (
           <EmptyState
@@ -280,6 +355,15 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
           <table className="w-full border-collapse">
             <thead>
               <tr>
+                <th className="th w-8">
+                  <input
+                    type="checkbox"
+                    className="accent-cyan-400"
+                    checked={allSelected}
+                    onChange={toggleAll}
+                    aria-label="Select all visible contracts"
+                  />
+                </th>
                 <SortTh k="contract" label="Contract #" />
                 <SortTh k="mfr" label="Manufacturer / GPO" />
                 <SortTh k="effective" label="Effective" />
@@ -295,8 +379,21 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
               {rows.map((c) => {
                 const isIgnored = c.stagingStatus === 'IGNORED'
                 const newLines = isIgnored && c.ignoredLineCount !== undefined && c.lineCount > c.ignoredLineCount ? c.lineCount - c.ignoredLineCount : 0
+                const isSel = selected.has(rowKey(c))
                 return (
-                  <tr key={`${c.manufacturer}|${c.contractNumber}`} className="hover:bg-obsidian-700/50">
+                  <tr
+                    key={`${c.manufacturer}|${c.contractNumber}`}
+                    className={`hover:bg-obsidian-700/50 ${isSel ? 'bg-vx-500/10' : ''}`}
+                  >
+                    <td className="td" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        className="accent-cyan-400"
+                        checked={isSel}
+                        onChange={() => toggleRow(c)}
+                        aria-label={`Select ${c.contractNumber}`}
+                      />
+                    </td>
                     <td className="td font-mono font-medium text-slate-100">{c.contractNumber}</td>
                     <td className="td">
                       <div>{c.manufacturer}</div>
@@ -347,7 +444,7 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
                               <button
                                 className="btn btn-primary !px-2 !py-1"
                                 disabled={!canStage}
-                                onClick={() => openReason(c, 'REACTIVATE')}
+                                onClick={() => openReason([c], 'REACTIVATE')}
                                 title="Return this contract to the active unloaded queue (reason required, audited)"
                               >
                                 <RotateCcw size={12} /> Reactivate
@@ -377,7 +474,7 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
                                 <button
                                   className="btn !px-2 !py-1"
                                   disabled={!canStage || c.stagingStatus === 'ON_HOLD'}
-                                  onClick={() => openReason(c, 'HOLD')}
+                                  onClick={() => openReason([c], 'HOLD')}
                                   title="Hold - do not load yet (reason required, audited)"
                                 >
                                   <PauseCircle size={12} />
@@ -385,7 +482,7 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
                                 <button
                                   className="btn !px-2 !py-1"
                                   disabled={!canStage || c.stagingStatus === 'INFO_REQUESTED'}
-                                  onClick={() => openReason(c, 'REQUEST_INFO')}
+                                  onClick={() => openReason([c], 'REQUEST_INFO')}
                                   title="Request info from manufacturer / GPO (reason required, audited)"
                                 >
                                   <HelpCircle size={12} />
@@ -393,7 +490,7 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
                                 <button
                                   className="btn !px-2 !py-1"
                                   disabled={!canStage}
-                                  onClick={() => openReason(c, 'IGNORE')}
+                                  onClick={() => openReason([c], 'IGNORE')}
                                   title="Ignore contract — suppresses it on future 845 syncs (reason required, audited)"
                                 >
                                   <EyeOff size={12} />
@@ -426,7 +523,11 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
 
       {reasonTarget && (
         <Modal
-          title={`${REASON_META[reasonTarget.action].title} — ${reasonTarget.contract.contractNumber}`}
+          title={
+            reasonTarget.contracts.length === 1
+              ? `${REASON_META[reasonTarget.action].title} — ${reasonTarget.contracts[0].contractNumber}`
+              : `${REASON_META[reasonTarget.action].title} — ${reasonTarget.contracts.length} contracts`
+          }
           onClose={() => setReasonTarget(null)}
           footer={
             <>
@@ -435,21 +536,43 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
               </button>
               <button type="submit" form="staging-reason-form" className="btn btn-primary" disabled={!reason.trim()}>
                 {reasonTarget.action === 'HOLD' ? <PauseCircle size={13} /> : reasonTarget.action === 'REQUEST_INFO' ? <HelpCircle size={13} /> : reasonTarget.action === 'REACTIVATE' ? <RotateCcw size={13} /> : <EyeOff size={13} />}
-                {REASON_META[reasonTarget.action].submitLabel}
+                {reasonTarget.contracts.length > 1
+                  ? `${REASON_META[reasonTarget.action].submitLabel} (${reasonTarget.contracts.length})`
+                  : REASON_META[reasonTarget.action].submitLabel}
               </button>
             </>
           }
         >
           <form id="staging-reason-form" onSubmit={submitReason} className="space-y-3 text-xs">
             <div className="rounded-md border border-obsidian-600 bg-obsidian-850 px-3 py-2 text-slate-300">
-              <div className="font-semibold text-slate-100">
-                {reasonTarget.contract.manufacturer}
-                {reasonTarget.contract.gpo ? ` · ${reasonTarget.contract.gpo}` : ''}
-              </div>
-              <div className="mt-0.5 text-[11px] text-slate-400">
-                {fmtInt(reasonTarget.contract.lineCount)} lines ({fmtInt(reasonTarget.contract.pricingLineCount)} px / {fmtInt(reasonTarget.contract.rosterLineCount)} rstr) &middot;{' '}
-                {formatDate(reasonTarget.contract.effectiveDate)} to {formatDate(reasonTarget.contract.expirationDate)}
-              </div>
+              {reasonTarget.contracts.length === 1 ? (
+                <>
+                  <div className="font-semibold text-slate-100">
+                    {reasonTarget.contracts[0].manufacturer}
+                    {reasonTarget.contracts[0].gpo ? ` · ${reasonTarget.contracts[0].gpo}` : ''}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-400">
+                    {fmtInt(reasonTarget.contracts[0].lineCount)} lines ({fmtInt(reasonTarget.contracts[0].pricingLineCount)} px /{' '}
+                    {fmtInt(reasonTarget.contracts[0].rosterLineCount)} rstr) &middot; {formatDate(reasonTarget.contracts[0].effectiveDate)} to{' '}
+                    {formatDate(reasonTarget.contracts[0].expirationDate)}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="font-semibold text-slate-100">
+                    {reasonTarget.contracts.length} contracts · {fmtInt(reasonTarget.contracts.reduce((n, c) => n + c.lineCount, 0))} lines
+                  </div>
+                  <div className="mt-1.5 max-h-28 overflow-auto font-mono text-[11px] text-slate-400">
+                    {reasonTarget.contracts.map((c) => (
+                      <div key={rowKey(c)}>
+                        {c.contractNumber}
+                        <span className="text-slate-500"> · {c.manufacturer}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-slate-500">One reason applies to every selected contract (each is audited separately).</p>
+                </>
+              )}
             </div>
 
             <div className="space-y-1.5">

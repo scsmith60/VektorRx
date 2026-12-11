@@ -11,7 +11,28 @@ import { QuietDialog, RuleDialog } from './QuietDialogs'
 import { QuietRulesPanel } from './QuietRulesPanel'
 
 type View = 'PRICING_845' | 'ROSTERING_845' | 'QUIETED' | 'RULES'
-type SortKey = 'severity' | 'reason' | 'contract' | 'manufacturer' | 'received'
+type SortKey =
+  | 'severity'
+  | 'reason'
+  | 'contract'
+  | 'manufacturer'
+  | 'ndc'
+  | 'ediPrice'
+  | 'sapPrice'
+  | 'variance'
+  | 'uom'
+  | 'customer'
+  | 'tradeOrg'
+  | 'dea'
+  | 'hin'
+  | 'line'
+  | 'quietReason'
+  | 'quietedBy'
+  | 'quietedAt'
+  | 'quietExpires'
+  | 'effective'
+  | 'batch'
+  | 'received'
 const ROW_CAP = 400
 
 interface Props {
@@ -28,16 +49,55 @@ interface Props {
   onDeleteRule: (rule: QuietRule) => Promise<boolean>
 }
 
+function priceVar(l: Edi845ExceptionLine): number | null {
+  if (l.ediPrice == null || l.sapPrice == null || l.sapPrice === 0) return null
+  return ((l.ediPrice - l.sapPrice) / l.sapPrice) * 100
+}
+
 function compareBy(key: SortKey, a: Edi845ExceptionLine, b: Edi845ExceptionLine): number {
+  const str = (x?: string | null) => (x ?? '').toLowerCase()
+  const num = (x?: number | null) => (x == null || Number.isNaN(x) ? Number.NEGATIVE_INFINITY : x)
   switch (key) {
     case 'severity':
       return SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]
     case 'reason':
-      return a.reasonCode.localeCompare(b.reasonCode)
+      return a.reasonLabel.localeCompare(b.reasonLabel) || a.reasonCode.localeCompare(b.reasonCode)
     case 'contract':
       return a.contractNumber.localeCompare(b.contractNumber)
     case 'manufacturer':
-      return a.manufacturer.localeCompare(b.manufacturer)
+      return a.manufacturer.localeCompare(b.manufacturer) || str(a.gpo).localeCompare(str(b.gpo))
+    case 'ndc':
+      return str(a.ndc).localeCompare(str(b.ndc)) || str(a.itemDescription).localeCompare(str(b.itemDescription))
+    case 'ediPrice':
+      return num(a.ediPrice) - num(b.ediPrice)
+    case 'sapPrice':
+      return num(a.sapPrice) - num(b.sapPrice)
+    case 'variance':
+      return num(priceVar(a)) - num(priceVar(b))
+    case 'uom':
+      return str(a.uom).localeCompare(str(b.uom))
+    case 'customer':
+      return str(a.customerName).localeCompare(str(b.customerName)) || str(a.customerAccount).localeCompare(str(b.customerAccount))
+    case 'tradeOrg':
+      return str(a.tradeOrg).localeCompare(str(b.tradeOrg))
+    case 'dea':
+      return str(a.deaNumber).localeCompare(str(b.deaNumber))
+    case 'hin':
+      return str(a.hin).localeCompare(str(b.hin))
+    case 'line':
+      return str(a.ndc).localeCompare(str(b.ndc)) || str(a.customerName).localeCompare(str(b.customerName)) || a.id.localeCompare(b.id)
+    case 'quietReason':
+      return str(a.quietReason).localeCompare(str(b.quietReason))
+    case 'quietedBy':
+      return str(a.quietedBy).localeCompare(str(b.quietedBy))
+    case 'quietedAt':
+      return str(a.quietedAt).localeCompare(str(b.quietedAt))
+    case 'quietExpires':
+      return str(a.quietExpiresAt).localeCompare(str(b.quietExpiresAt))
+    case 'effective':
+      return a.effectiveDate.localeCompare(b.effectiveDate)
+    case 'batch':
+      return a.batchId.localeCompare(b.batchId)
     case 'received':
       return a.receivedAt.localeCompare(b.receivedAt)
   }
@@ -420,32 +480,32 @@ export function ExceptionWorkbench(p: Props) {
                     {sortHeader('manufacturer', 'Mfr / GPO')}
                     {view === 'PRICING_845' && (
                       <>
-                        <th className="th">NDC / Item</th>
-                        <th className="th text-right">845 Price</th>
-                        <th className="th text-right">SAP Price</th>
-                        <th className="th text-right">Var</th>
-                        <th className="th">UOM</th>
+                        {sortHeader('ndc', 'NDC / Item')}
+                        {sortHeader('ediPrice', '845 Price', 'text-right')}
+                        {sortHeader('sapPrice', 'SAP Price', 'text-right')}
+                        {sortHeader('variance', 'Var', 'text-right')}
+                        {sortHeader('uom', 'UOM')}
                       </>
                     )}
                     {view === 'ROSTERING_845' && (
                       <>
-                        <th className="th">Customer</th>
-                        <th className="th">Trade org #</th>
-                        <th className="th">DEA</th>
-                        <th className="th">HIN</th>
+                        {sortHeader('customer', 'Customer')}
+                        {sortHeader('tradeOrg', 'Trade org #')}
+                        {sortHeader('dea', 'DEA')}
+                        {sortHeader('hin', 'HIN')}
                       </>
                     )}
                     {view === 'QUIETED' && (
                       <>
-                        <th className="th">Line</th>
-                        <th className="th">Quiet reason</th>
-                        <th className="th">Quieted by</th>
-                        <th className="th">Quieted at</th>
-                        <th className="th">Expires</th>
+                        {sortHeader('line', 'Line')}
+                        {sortHeader('quietReason', 'Quiet reason')}
+                        {sortHeader('quietedBy', 'Quieted by')}
+                        {sortHeader('quietedAt', 'Quieted at')}
+                        {sortHeader('quietExpires', 'Expires')}
                       </>
                     )}
-                    <th className="th">Effective</th>
-                    <th className="th">845 Batch</th>
+                    {sortHeader('effective', 'Effective')}
+                    {sortHeader('batch', '845 Batch')}
                     {sortHeader('received', 'Received')}
                   </tr>
                 </thead>
