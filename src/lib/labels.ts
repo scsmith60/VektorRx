@@ -20,6 +20,7 @@ export const EXCEPTION_CODES: Record<ExceptionCode, { category: ExceptionCategor
   UNMATCHED_DEA: { category: 'ROSTERING_845', label: 'Unmatched DEA number', severity: 'LOW' },
   UNMATCHED_HIN: { category: 'ROSTERING_845', label: 'Unmatched HIN', severity: 'LOW' },
   UNMATCHED_PARTY_TYPE: { category: 'ROSTERING_845', label: 'Party type mismatch', severity: 'LOW' },
+  UNMATCHED_340B_ID: { category: 'ROSTERING_845', label: 'Unmatched 340B ID', severity: 'LOW' },
   INACTIVE_CUSTOMER: { category: 'ROSTERING_845', label: 'Inactive / unmapped customer account', severity: 'MEDIUM' },
   ROSTER_DATE_CONFLICT: { category: 'ROSTERING_845', label: 'Conflicting roster effective dates', severity: 'MEDIUM' },
   MEMBER_DROPPED: { category: 'ROSTERING_845', label: 'Member dropped on 845', severity: 'LOW' },
@@ -32,6 +33,7 @@ export const EXCEPTION_CODES: Record<ExceptionCode, { category: ExceptionCategor
   PRICE_CONTRACT_DATES: { category: 'PRICING_845', label: 'Contract dates differ from SAP (pricing)', severity: 'MEDIUM' },
   CUSTOMER_NOT_ON_CONTRACT: { category: 'ROSTERING_845', label: 'Customer not on SAP contract', severity: 'HIGH' },
   ROSTER_CONTRACT_DATES: { category: 'ROSTERING_845', label: 'Contract dates differ from SAP (roster)', severity: 'MEDIUM' },
+  UNKNOWN_GPO_AFFILIATION: { category: 'ROSTERING_845', label: 'Unknown GPO affiliation', severity: 'LOW' },
 }
 
 export const EXCEPTION_CODE_LIST = Object.keys(EXCEPTION_CODES) as ExceptionCode[]

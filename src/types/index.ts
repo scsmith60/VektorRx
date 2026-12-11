@@ -235,8 +235,10 @@ export type PricingExceptionCode =
 export type RosterExceptionCode =
   | 'UNMATCHED_DEA'
   | 'UNMATCHED_HIN'
-  /** Non-HIN/DEA party type (91/PI/SL/...) that resolves to no customer - incorrect licensure sent. */
+  /** Non-HIN/DEA/PI party type (91/SL/...) that resolves to no customer - incorrect licensure sent. */
   | 'UNMATCHED_PARTY_TYPE'
+  /** Party type PI — code not found on dim_Customer.[340Bid]. */
+  | 'UNMATCHED_340B_ID'
   | 'INACTIVE_CUSTOMER'
   | 'ROSTER_DATE_CONFLICT'
   | 'MEMBER_DROPPED'
@@ -245,6 +247,8 @@ export type RosterExceptionCode =
   | 'CUSTOMER_NOT_ON_CONTRACT'
   /** SAP/Vistex recon: group contract dates differ from SAP. */
   | 'ROSTER_CONTRACT_DATES'
+  /** Matched in SAP while Vistex GPO unknown — may scrub after Apexus/HRSA/PHS load. */
+  | 'UNKNOWN_GPO_AFFILIATION'
 
 export type ExceptionCode = PricingExceptionCode | RosterExceptionCode
 export type Severity = 'HIGH' | 'MEDIUM' | 'LOW'
