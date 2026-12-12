@@ -25,6 +25,7 @@ type SortKey =
   | 'tradeOrg'
   | 'dea'
   | 'hin'
+  | 'id340b'
   | 'line'
   | 'quietReason'
   | 'quietedBy'
@@ -84,6 +85,8 @@ function compareBy(key: SortKey, a: Edi845ExceptionLine, b: Edi845ExceptionLine)
       return str(a.deaNumber).localeCompare(str(b.deaNumber))
     case 'hin':
       return str(a.hin).localeCompare(str(b.hin))
+    case 'id340b':
+      return str(a.id340b).localeCompare(str(b.id340b))
     case 'line':
       return str(a.ndc).localeCompare(str(b.ndc)) || str(a.customerName).localeCompare(str(b.customerName)) || a.id.localeCompare(b.id)
     case 'quietReason':
@@ -319,7 +322,7 @@ export function ExceptionWorkbench(p: Props) {
   const exportCsv = () =>
     downloadCsv(
       `vektorrx-845-${view.toLowerCase()}.csv`,
-      ['id', 'category', 'reasonCode', 'severity', 'contractNumber', 'manufacturer', 'gpo', 'ndc', 'itemDescription', 'sapProductNumber', 'ediPrice', 'sapPrice', 'uom', 'customerName', 'customerAccount', 'tradeOrg', 'fuzzyMatch', 'fuzzyMatchReason', 'fuzzySapName', 'deaNumber', 'hin', 'effectiveDate', 'expirationDate', 'batchId', 'receivedAt', 'isQuieted', 'quietReason', 'quietedBy', 'quietedAt', 'quietExpiresAt'],
+      ['id', 'category', 'reasonCode', 'severity', 'contractNumber', 'manufacturer', 'gpo', 'ndc', 'itemDescription', 'sapProductNumber', 'ediPrice', 'sapPrice', 'uom', 'customerName', 'customerAccount', 'tradeOrg', 'fuzzyMatch', 'fuzzyMatchReason', 'fuzzySapName', 'deaNumber', 'hin', 'id340b', 'effectiveDate', 'expirationDate', 'batchId', 'receivedAt', 'isQuieted', 'quietReason', 'quietedBy', 'quietedAt', 'quietExpiresAt'],
       visible as unknown as Record<string, unknown>[],
     )
 
@@ -493,6 +496,7 @@ export function ExceptionWorkbench(p: Props) {
                         {sortHeader('tradeOrg', 'Trade org #')}
                         {sortHeader('dea', 'DEA')}
                         {sortHeader('hin', 'HIN')}
+                        {sortHeader('id340b', '340B ID')}
                       </>
                     )}
                     {view === 'QUIETED' && (
@@ -669,6 +673,7 @@ export function ExceptionWorkbench(p: Props) {
                             </td>
                             <td className={cx('td font-mono', l.reasonCode === 'UNMATCHED_DEA' && 'text-rose-300')}>{l.deaNumber}</td>
                             <td className={cx('td font-mono', l.reasonCode === 'UNMATCHED_HIN' && 'text-rose-300')}>{l.hin}</td>
+                            <td className={cx('td font-mono', l.reasonCode === 'UNMATCHED_340B_ID' && 'text-rose-300')}>{l.id340b}</td>
                           </>
                         )}
                         {view === 'QUIETED' && (

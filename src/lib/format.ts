@@ -34,6 +34,7 @@ export const exceptionHaystack = (l: Edi845ExceptionLine) => [
   l.ndc,
   l.deaNumber,
   l.hin,
+  l.id340b,
   l.manufacturer,
   l.gpo,
   l.reasonCode,

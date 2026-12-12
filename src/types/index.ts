@@ -267,6 +267,7 @@ export type RuleField =
   | 'customer_account'
   | 'dea_number'
   | 'hin'
+  | 'id_340b'
   | 'uom'
   | 'batch_id'
 
@@ -306,6 +307,8 @@ export interface Edi845ExceptionLine {
   // roster context
   deaNumber?: string
   hin?: string
+  /** 340B ID (EDI PI / Mira id_340b). */
+  id340b?: string
   customerName?: string
   customerAccount?: string
   /** Vistex trade org # (leading zeros trimmed). Roster lines only. */

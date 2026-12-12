@@ -20,6 +20,7 @@ export const RULE_FIELDS: { field: RuleField; label: string; kind: 'text' | 'enu
   { field: 'customer_account', label: 'Customer account', kind: 'text' },
   { field: 'dea_number', label: 'DEA #', kind: 'text' },
   { field: 'hin', label: 'HIN', kind: 'text' },
+  { field: 'id_340b', label: '340B ID', kind: 'text' },
   { field: 'uom', label: 'UOM', kind: 'text' },
   { field: 'batch_id', label: 'Batch / interchange', kind: 'text' },
   { field: 'reason_code', label: 'Exception code', kind: 'enum' }, // values filled in the dialog (EXCEPTION_CODE_LIST)
@@ -68,6 +69,7 @@ function lineField(line: Edi845ExceptionLine, field: RuleField): string {
     case 'customer_account': return line.customerAccount ?? ''
     case 'dea_number': return line.deaNumber ?? ''
     case 'hin': return line.hin ?? ''
+    case 'id_340b': return line.id340b ?? ''
     case 'reason_code': return line.reasonCode
     case 'category': return line.category
     case 'severity': return line.severity

@@ -126,6 +126,7 @@ const mapException = (r: Row): Edi845ExceptionLine => ({
   uom: os(r.uom),
   deaNumber: os(r.dea_number),
   hin: os(r.hin),
+  id340b: os(r.id_340b),
   customerName: os(r.customer_name),
   customerAccount: sapCustomerAccount(os(r.customer_account)),
   tradeOrg: os(r.trade_org),
