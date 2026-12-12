@@ -59,8 +59,9 @@ One row per rostered **member** (customer). Used when `kind = 'ROSTER'`.
 | `batch_id` | uuid | yes | FK → `mira_staging_batches.id` |
 | `line_no` | int | yes | 1-based stable index within the file (unique per batch) |
 | `contract_number` | text | yes | Same as batch (denormalized OK) |
-| `party_code` | text | yes | HIN or DEA value as on the file |
-| `party_code_type` | text | yes | `'21'` = HIN, `'11'` = DEA (or `'HIN'` / `'DEA'`) |
+| `party_code` | text | yes | HIN or DEA value as on the file (can be blank `''` if only `id_340b` is known) |
+| `party_code_type` | text | yes | `'21'` / `'HIN'`, `'11'` / `'DEA'`, or `'PI'` if the value is a 340B ID in `party_code`. Often blank/unknown on manuals — Vektor still matches |
+| `id_340b` | text | no | Optional 340B ID (e.g. `DSH…`). Preferred match key → SAP `dim_Customer.[340Bid]`, then HIN, then DEA |
 | `party_name` | text | yes | Customer / ship-to name |
 | `party_address1` | text | no | Street (helps fuzzy match if number wrong) |
 | `party_address2` | text | no | |
@@ -72,9 +73,9 @@ One row per rostered **member** (customer). Used when `kind = 'ROSTER'`.
 | `trade_org` | text | no | Leave null/blank. VektorRx sets Trade Org from SAP/Vistex (`7xxxxx`) when the customer matches — do not send class-of-trade text |
 | `notes` | text | no | Free text |
 
-**VektorRx will check:** customer in SAP master, HIN/DEA match, on Vistex contract, member dates vs Vistex, contract loaded.
+**VektorRx will check:** customer in SAP master (`id_340b` → `[340Bid]`, then HIN, then DEA), on Vistex contract, member dates vs Vistex, contract loaded.
 
-If HIN/DEA is missing or wrong but **name and/or address** hit SAP, the exception still opens as unmatched and gets Query Center–style pills: **Manual**, **≠ license**, **name match** / **addr match** (informational — analyst does not pick a SAP account yet).
+If identifiers are missing or wrong but **name and/or address** hit SAP, the exception still opens as unmatched and gets Query Center–style pills: **Manual**, **≠ license**, **name match** / **addr match** (informational — analyst does not pick a SAP account yet).
 
 ---
 
@@ -159,6 +160,7 @@ Live triage: VektorRx **exception workbench** (`source_agent = mira`). KPI total
       "line_no": 1,
       "party_code": "ABCDEFGHI",
       "party_code_type": "21",
+      "id_340b": "DSH110078B5",
       "party_name": "EXAMPLE CLINIC",
       "party_address1": "100 MAIN ST",
       "party_city": "DALLAS",
