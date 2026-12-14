@@ -340,7 +340,6 @@ export const supabaseSource: DataSource = {
         .is('resolved_at', null)
         .in('severity', ['HIGH', 'MEDIUM'])
         .gte('received_at', sinceIso)
-        .gte('expiration_date', today)
         .order('received_at', { ascending: false })
         .limit(1000),
       sb
@@ -348,7 +347,6 @@ export const supabaseSource: DataSource = {
         .select('*')
         .is('resolved_at', null)
         .gte('received_at', sinceIso)
-        .gte('expiration_date', today)
         .order('received_at', { ascending: false })
         .limit(1000),
       sb.rpc('vektorrx_exception_counts', { p_since: sinceIso, p_today: today }),
