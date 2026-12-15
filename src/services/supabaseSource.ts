@@ -314,9 +314,10 @@ async function loadSync(): Promise<SyncStatus> {
 export const supabaseSource: DataSource = {
   mode: 'SUPABASE',
 
-  async load(since): Promise<RawData> {
+  async load(since, _now, exceptionSince): Promise<RawData> {
     const sb = requireSupabase()
     const sinceIso = since.toISOString()
+    const exceptionSinceIso = (exceptionSince ?? since).toISOString()
     const today = isoDay(new Date())
     const yearStart = isoDay(new Date(new Date().getFullYear(), 0, 1))
     // Never fetchAll on edi845_exceptions (600k+ rows): pull at most 1,000 HIGH/MEDIUM + 1,000 newest rows
@@ -339,17 +340,17 @@ export const supabaseSource: DataSource = {
         .select('*')
         .is('resolved_at', null)
         .in('severity', ['HIGH', 'MEDIUM'])
-        .gte('received_at', sinceIso)
+        .gte('received_at', exceptionSinceIso)
         .order('received_at', { ascending: false })
         .limit(1000),
       sb
         .from('edi845_exceptions')
         .select('*')
         .is('resolved_at', null)
-        .gte('received_at', sinceIso)
+        .gte('received_at', exceptionSinceIso)
         .order('received_at', { ascending: false })
         .limit(1000),
-      sb.rpc('vektorrx_exception_counts', { p_since: sinceIso, p_today: today }),
+      sb.rpc('vektorrx_exception_counts', { p_since: exceptionSinceIso, p_today: today }),
       // Open worklist: always load all currently-missing contracts regardless of Today/Week/YTD so nothing vanishes at midnight.
       fetchAll((a, b) => sb.from('unloaded_contracts').select('*').order('contract_number').range(a, b)),
       fetchAll((a, b) => sb.from('edi_sap_comparison').select('*').gte('edi_received_at', sinceIso).order('id').range(a, b)),
@@ -646,6 +647,46 @@ export const supabaseSource: DataSource = {
     }
     fail(error)
     return mapSchedule(data as Row)
+  },
+
+  async searchExceptions(query, since): Promise<Edi845ExceptionLine[]> {
+    const term = query.trim()
+    if (!term) return []
+    const sb = requireSupabase()
+    let q = sb
+      .from('edi845_exceptions')
+      .select('*')
+      .is('resolved_at', null)
+      .gte('received_at', since.toISOString())
+      .order('received_at', { ascending: false })
+      .limit(500)
+    const digits = term.replace(/\s+/g, '')
+    if (/^\d{4,12}$/.test(digits)) {
+      const variants = [...new Set([digits, digits.replace(/^0+/, '') || '0', digits.padStart(10, '0')])]
+      q = q.in('contract_number', variants)
+    } else {
+      const pattern = `%${term.replace(/[%_\\]/g, '\\$&')}%`
+      const quoted = `"${pattern.replace(/"/g, '\\"')}"`
+      q = q.or(
+        [
+          'contract_number',
+          'ndc',
+          'manufacturer',
+          'customer_name',
+          'dea_number',
+          'hin',
+          'id_340b',
+          'batch_id',
+          'reason_code',
+          'item_description',
+        ]
+          .map((column) => `${column}.ilike.${quoted}`)
+          .join(','),
+      )
+    }
+    const { data, error } = await q
+    fail(error)
+    return ((data ?? []) as Row[]).map(mapException)
   },
 
   async query(req: QueryRequest): Promise<QueryResult> {

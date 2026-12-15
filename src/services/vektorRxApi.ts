@@ -13,6 +13,7 @@ import type {
   AppUser,
   CreateUserInput,
   DashboardSnapshot,
+  Edi845ExceptionLine,
   EdiLookupParams,
   EdiLookupResult,
   ExpiryKind,
@@ -29,7 +30,7 @@ import type {
 } from '../types'
 import { isHm } from '../lib/schedule'
 import { isSupabaseConfigured } from '../lib/supabase'
-import { windowStart } from '../lib/dates'
+import { exceptionWindowStart, windowStart } from '../lib/dates'
 import { normalizeQuiet } from '../lib/quiet'
 import { buildEdiStats, buildEmailSummary, buildWeeklyHighlight, buildYtdHighlight } from './aggregate'
 import { demoColumns, demoSource } from './demoSource'
@@ -44,11 +45,13 @@ export const dataMode = activeSource.mode
 export async function fetchDashboardSnapshot(timeframe: Timeframe): Promise<DashboardSnapshot> {
   const now = new Date()
   const since = windowStart(timeframe, now)
-  const raw = await activeSource.load(since, now)
+  const exceptionSince = exceptionWindowStart(timeframe, now)
+  const raw = await activeSource.load(since, now, exceptionSince)
   const sinceMs = since.getTime()
+  const exceptionSinceMs = exceptionSince.getTime()
   const exceptions = raw.exceptions
     .map((l) => normalizeQuiet(l, now))
-    .filter((l) => new Date(l.receivedAt).getTime() >= sinceMs)
+    .filter((l) => new Date(l.receivedAt).getTime() >= exceptionSinceMs)
   return {
     timeframe,
     generatedAt: now.toISOString(),
@@ -133,6 +136,11 @@ export async function saveSyncSchedule(schedule: SyncSchedule, actor: AppUser): 
 }
 
 export const runQuery = (req: QueryRequest): Promise<QueryResult> => activeSource.query(req)
+
+/** Search open 845 exceptions received in the current exception window. */
+export function searchOpenExceptions(query: string, timeframe: Timeframe): Promise<Edi845ExceptionLine[]> {
+  return activeSource.searchExceptions(query, exceptionWindowStart(timeframe))
+}
 export const runLiveEdiLookup = (params: EdiLookupParams, actor: AppUser): Promise<EdiLookupResult> =>
   activeSource.liveEdiLookup(params, actor)
 export const listExpiryDetails = (kind: ExpiryKind, bucket: 30 | 60 | 90) =>

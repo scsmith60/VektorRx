@@ -240,6 +240,24 @@ export const demoSource: DataSource = {
     return saved
   },
 
+  async searchExceptions(query, since): Promise<Edi845ExceptionLine[]> {
+    await sleep(40)
+    const term = query.trim().toLowerCase()
+    if (!term) return []
+    const sinceMs = since.getTime()
+    const { lines } = resolveExceptions(new Date())
+    return lines
+      .filter((line) => new Date(line.receivedAt).getTime() >= sinceMs)
+      .filter((line) =>
+        [line.contractNumber, line.ndc, line.manufacturer, line.customerName, line.deaNumber, line.hin, line.id340b, line.batchId, line.reasonCode, line.itemDescription]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+          .includes(term),
+      )
+      .slice(0, 500)
+  },
+
   async query(req: QueryRequest): Promise<QueryResult> {
     assertQueryTable(req.table)
     await sleep(120)

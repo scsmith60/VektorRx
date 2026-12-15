@@ -39,6 +39,15 @@ export function parseDay(day: string): Date {
   return new Date(y, m - 1, d)
 }
 
+/** Open 845 exceptions stay on the workbench only when the line was received inside this window. */
+export const EXCEPTION_RECEIVED_DAYS = 30
+
+export function exceptionWindowStart(timeframe: Timeframe, now: Date = new Date()): Date {
+  const receivedSince = new Date(now.getTime() - EXCEPTION_RECEIVED_DAYS * DAY_MS)
+  const timeframeStart = windowStart(timeframe, now)
+  return timeframeStart.getTime() > receivedSince.getTime() ? timeframeStart : receivedSince
+}
+
 export function windowStart(timeframe: Timeframe, now: Date = new Date()): Date {
   switch (timeframe) {
     case 'TODAY':

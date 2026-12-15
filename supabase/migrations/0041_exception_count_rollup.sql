@@ -6,6 +6,10 @@
 -- p_today is kept so existing callers do not break.
 -- Idempotent. Safe to re-run. Run in the Supabase SQL Editor.
 
+create index if not exists edi845_exceptions_count_cover_idx
+  on public.edi845_exceptions (received_at)
+  include (resolved_at, category, is_quieted, severity, reason_code, fuzzy_match);
+
 create table if not exists public.edi845_exception_count_hourly (
   hour     timestamptz primary key,
   pricing  bigint not null default 0,
@@ -176,6 +180,57 @@ $$;
 
 revoke all on function public.vektorrx_rebuild_exception_counts(timestamptz, timestamptz) from public, anon, authenticated;
 grant execute on function public.vektorrx_rebuild_exception_counts(timestamptz, timestamptz) to service_role;
+
+create table if not exists public.edi845_exception_count_slices (
+  slice_start timestamptz primary key,
+  slice_end timestamptz not null,
+  rebuilt_at timestamptz not null default now()
+);
+
+create or replace function public.vektorrx_rebuild_exception_count_slice(p_from timestamptz, p_to timestamptz)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+set statement_timeout = '50s'
+as $$
+declare
+  v_hours integer := 0;
+begin
+  if p_to <= p_from or p_to - p_from > interval '10 minutes' then
+    raise exception 'slice must be > 0 and at most 10 minutes';
+  end if;
+  if exists (select 1 from public.edi845_exception_count_slices where slice_start = p_from) then
+    return 0;
+  end if;
+
+  insert into public.edi845_exception_count_hourly as c (hour, pricing, roster, quieted)
+  select
+    date_trunc('hour', e.received_at),
+    count(*) filter (where b.pricing = 1),
+    count(*) filter (where b.roster = 1),
+    count(*) filter (where b.quieted = 1)
+  from public.edi845_exceptions e
+  cross join lateral public.edi845_exception_count_bucket(
+    e.resolved_at, e.category, e.is_quieted, e.severity, e.reason_code, e.fuzzy_match
+  ) as b
+  where e.received_at >= p_from
+    and e.received_at < p_to
+  group by 1
+  on conflict (hour) do update
+    set pricing = c.pricing + excluded.pricing,
+        roster = c.roster + excluded.roster,
+        quieted = c.quieted + excluded.quieted;
+
+  get diagnostics v_hours = row_count;
+  insert into public.edi845_exception_count_slices (slice_start, slice_end)
+  values (p_from, p_to);
+  return v_hours;
+end;
+$$;
+
+revoke all on function public.vektorrx_rebuild_exception_count_slice(timestamptz, timestamptz) from public, anon, authenticated;
+grant execute on function public.vektorrx_rebuild_exception_count_slice(timestamptz, timestamptz) to service_role;
 
 create or replace function public.vektorrx_exception_counts(p_since timestamptz, p_today date)
 returns jsonb

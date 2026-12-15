@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, BellOff, Bell, Download, Keyboard, Search, VolumeX, X } from 'lucide-react'
-import type { Edi845ExceptionLine, ExceptionCategory, ExceptionCode, QuietDraft, QuietRule, QuietRuleDraft } from '../types'
+import type { Edi845ExceptionLine, ExceptionCategory, ExceptionCode, QuietDraft, QuietRule, QuietRuleDraft, Timeframe } from '../types'
+import { searchOpenExceptions } from '../services/vektorRxApi'
+import { EXCEPTION_RECEIVED_DAYS } from '../lib/dates'
 import type { Permissions } from '../auth/roles'
 import { CATEGORY_LABELS, EXCEPTION_CODES, SEVERITY_RANK } from '../lib/labels'
 import { downloadCsv, exceptionHaystack, fmtMoney, matchesQuery } from '../lib/format'
@@ -38,6 +40,7 @@ const ROW_CAP = 400
 
 interface Props {
   exceptions: Edi845ExceptionLine[]
+  timeframe: Timeframe
   totalCounts?: { pricing: number; roster: number; quieted: number }
   rules: QuietRule[]
   showQuieted: boolean
@@ -112,9 +115,11 @@ function isTyping(t: EventTarget | null): boolean {
 }
 
 export function ExceptionWorkbench(p: Props) {
-  const { exceptions, rules, showQuieted, perms } = p
+  const { exceptions, rules, showQuieted, perms, timeframe } = p
   const [view, setView] = useState<View>('PRICING_845')
   const [query, setQuery] = useState('')
+  const [remoteMatches, setRemoteMatches] = useState<Edi845ExceptionLine[] | null>(null)
+  const [searching, setSearching] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [focusId, setFocusId] = useState<string | null>(null)
   const [codeFilter, setCodeFilter] = useState<ExceptionCode | null>(null)
@@ -127,7 +132,42 @@ export function ExceptionWorkbench(p: Props) {
   const lastClicked = useRef<string | null>(null)
   const rowRefs = useRef(new Map<string, HTMLTableRowElement>())
 
-  const searched = useMemo(() => exceptions.filter((l) => matchesQuery(exceptionHaystack(l), query)), [exceptions, query])
+  useEffect(() => {
+    const term = query.trim()
+    if (!term) {
+      setRemoteMatches(null)
+      setSearching(false)
+      return
+    }
+    let cancelled = false
+    setSearching(true)
+    const timer = window.setTimeout(() => {
+      void searchOpenExceptions(term, timeframe)
+        .then((rows) => {
+          if (!cancelled) setRemoteMatches(rows)
+        })
+        .catch(() => {
+          if (!cancelled) setRemoteMatches(null)
+        })
+        .finally(() => {
+          if (!cancelled) setSearching(false)
+        })
+    }, 250)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [query, timeframe])
+
+  const searched = useMemo(() => {
+    const local = exceptions.filter((l) => matchesQuery(exceptionHaystack(l), query))
+    if (!query.trim() || !remoteMatches) return local
+    const byId = new Map(local.map((l) => [l.id, l]))
+    for (const line of remoteMatches) {
+      if (matchesQuery(exceptionHaystack(line), query) && !byId.has(line.id)) byId.set(line.id, line)
+    }
+    return [...byId.values()]
+  }, [exceptions, query, remoteMatches])
   const counts = useMemo(() => {
     if (p.totalCounts) return p.totalCounts
     const all = exceptions
@@ -398,11 +438,11 @@ export function ExceptionWorkbench(p: Props) {
           )}
         </div>
         )}
-        {isCapped && (
-          <span className="px-2 text-[11px] text-slate-500">
-            Loaded top {exceptions.length.toLocaleString()} of {totalOpen.toLocaleString()} (HIGH &amp; MEDIUM first) — use Query Center to search all
-          </span>
-        )}
+        <span className="px-2 text-[11px] text-slate-500">
+          Received in the last {EXCEPTION_RECEIVED_DAYS} days
+          {searching ? ' — searching' : ''}
+          {isCapped ? ` — loaded top ${exceptions.length.toLocaleString()} of ${totalOpen.toLocaleString()}` : ''}
+        </span>
       </div>
 
       {view === 'RULES' ? (
@@ -468,7 +508,7 @@ export function ExceptionWorkbench(p: Props) {
             {shown.length === 0 ? (
               <EmptyState
                 title={view === 'QUIETED' ? 'No quieted lines' : 'No active exceptions'}
-                hint={view === 'QUIETED' ? 'Lines you quiet appear here with who / when / why, and can be restored in one click.' : 'Nothing matches the current timeframe, search and filters - or the queue is clear.'}
+                hint={view === 'QUIETED' ? 'Lines you quiet appear here with who / when / why, and can be restored in one click.' : 'Nothing received in the last 30 days matches this search and these filters - or the queue is clear.'}
               />
             ) : (
               <table className="w-full border-collapse">

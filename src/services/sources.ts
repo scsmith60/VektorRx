@@ -46,7 +46,9 @@ export interface RawData {
  */
 export interface DataSource {
   mode: 'SUPABASE' | 'DEMO'
-  load(since: Date, now: Date): Promise<RawData>
+  load(since: Date, now: Date, exceptionSince?: Date): Promise<RawData>
+  /** Open exception rows received since `since`, looked up in the database rather than the loaded page. */
+  searchExceptions(query: string, since: Date): Promise<Edi845ExceptionLine[]>
   quiet(ids: string[], draft: QuietDraft, actor: AppUser): Promise<void>
   unquiet(ids: string[], actor: AppUser): Promise<void>
   createRule(draft: QuietRuleDraft, actor: AppUser): Promise<{ rule: QuietRule; matched: number }>
