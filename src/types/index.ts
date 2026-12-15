@@ -294,6 +294,12 @@ export interface Edi845ExceptionLine {
   receivedAt: string
   effectiveDate: string
   expirationDate: string
+  /** SAP / Vistex date compared with the incoming effective date. */
+  sapEffectiveDate?: string
+  /** SAP / Vistex date compared with the incoming expiration date. */
+  sapExpirationDate?: string
+  /** Which pair was compared: contract, customer, or product. */
+  dateScope?: 'contract' | 'customer' | 'product'
 
   // pricing context
   ndc?: string

@@ -33,7 +33,12 @@ type SortKey =
   | 'quietedBy'
   | 'quietedAt'
   | 'quietExpires'
+  | 'source'
   | 'effective'
+  | 'expiration'
+  | 'sapEffective'
+  | 'sapExpiration'
+  | 'dateDiff'
   | 'batch'
   | 'received'
 const ROW_CAP = 400
@@ -100,13 +105,40 @@ function compareBy(key: SortKey, a: Edi845ExceptionLine, b: Edi845ExceptionLine)
       return str(a.quietedAt).localeCompare(str(b.quietedAt))
     case 'quietExpires':
       return str(a.quietExpiresAt).localeCompare(str(b.quietExpiresAt))
+    case 'source':
+      return sourceLabel(a).localeCompare(sourceLabel(b))
     case 'effective':
       return a.effectiveDate.localeCompare(b.effectiveDate)
+    case 'expiration':
+      return a.expirationDate.localeCompare(b.expirationDate)
+    case 'sapEffective':
+      return str(a.sapEffectiveDate).localeCompare(str(b.sapEffectiveDate))
+    case 'sapExpiration':
+      return str(a.sapExpirationDate).localeCompare(str(b.sapExpirationDate))
+    case 'dateDiff':
+      return dateDiffLabel(a).localeCompare(dateDiffLabel(b))
     case 'batch':
       return a.batchId.localeCompare(b.batchId)
     case 'received':
       return a.receivedAt.localeCompare(b.receivedAt)
   }
+}
+
+function sourceLabel(line: Edi845ExceptionLine): string {
+  if (line.sourceAgent === 'mira') return 'Mira manual'
+  if (line.sourceAgent === 'traceplus') return 'TracePlus'
+  if (line.sourceAgent === 'manual') return 'Manual'
+  return '845'
+}
+
+function dateDiffLabel(line: Edi845ExceptionLine): string {
+  const scope = line.dateScope === 'contract' ? 'Contract' : line.dateScope === 'customer' ? 'Customer' : line.dateScope === 'product' ? 'Product' : ''
+  if (!line.dateScope && !line.sapEffectiveDate && !line.sapExpirationDate) return 'SAP date not saved yet'
+  const parts: string[] = []
+  if ((line.sapEffectiveDate ?? '') !== line.effectiveDate) parts.push('effective')
+  if ((line.sapExpirationDate ?? '') !== line.expirationDate) parts.push('expiration')
+  const differs = parts.length ? `${parts.join(' and ')} differs` : 'dates match'
+  return scope ? `${scope}: ${differs}` : differs
 }
 
 function isTyping(t: EventTarget | null): boolean {
@@ -362,7 +394,7 @@ export function ExceptionWorkbench(p: Props) {
   const exportCsv = () =>
     downloadCsv(
       `vektorrx-845-${view.toLowerCase()}.csv`,
-      ['id', 'category', 'reasonCode', 'severity', 'contractNumber', 'manufacturer', 'gpo', 'ndc', 'itemDescription', 'sapProductNumber', 'ediPrice', 'sapPrice', 'uom', 'customerName', 'customerAccount', 'tradeOrg', 'fuzzyMatch', 'fuzzyMatchReason', 'fuzzySapName', 'deaNumber', 'hin', 'id340b', 'effectiveDate', 'expirationDate', 'batchId', 'receivedAt', 'isQuieted', 'quietReason', 'quietedBy', 'quietedAt', 'quietExpiresAt'],
+      ['id', 'category', 'reasonCode', 'severity', 'contractNumber', 'manufacturer', 'gpo', 'sourceAgent', 'ndc', 'itemDescription', 'sapProductNumber', 'ediPrice', 'sapPrice', 'uom', 'customerName', 'customerAccount', 'tradeOrg', 'fuzzyMatch', 'fuzzyMatchReason', 'fuzzySapName', 'deaNumber', 'hin', 'id340b', 'dateScope', 'effectiveDate', 'expirationDate', 'sapEffectiveDate', 'sapExpirationDate', 'batchId', 'receivedAt', 'isQuieted', 'quietReason', 'quietedBy', 'quietedAt', 'quietExpiresAt'],
       visible as unknown as Record<string, unknown>[],
     )
 
@@ -548,8 +580,13 @@ export function ExceptionWorkbench(p: Props) {
                         {sortHeader('quietExpires', 'Expires')}
                       </>
                     )}
-                    {sortHeader('effective', 'Effective')}
-                    {sortHeader('batch', '845 Batch')}
+                    {sortHeader('source', 'Source')}
+                    {sortHeader('effective', 'Incoming effective')}
+                    {sortHeader('expiration', 'Incoming expiration')}
+                    {sortHeader('sapEffective', 'SAP effective')}
+                    {sortHeader('sapExpiration', 'SAP expiration')}
+                    {sortHeader('dateDiff', 'Differs')}
+                    {sortHeader('batch', 'Batch')}
                     {sortHeader('received', 'Received')}
                   </tr>
                 </thead>
@@ -734,8 +771,25 @@ export function ExceptionWorkbench(p: Props) {
                             <td className="td text-slate-400">{l.quietExpiresAt ? formatDate(l.quietExpiresAt) : 'Until restored'}</td>
                           </>
                         )}
-                        <td className={cx('td text-slate-400', (l.reasonCode === 'FUTURE_EFFECTIVE' || l.reasonCode === 'EXPIRED_EFFECTIVE') && 'text-amber-300')}>
+                        <td className="td">
+                          <Badge tone={l.sourceAgent === 'mira' ? 'violet' : 'cyan'} title={l.sourceAgent === 'mira' ? 'Digitized manual file via MIRA' : 'EDI 845'}>
+                            {sourceLabel(l)}
+                          </Badge>
+                        </td>
+                        <td className={cx('td text-slate-300', l.sapEffectiveDate && l.sapEffectiveDate !== l.effectiveDate && 'text-amber-300')}>
                           {formatDate(l.effectiveDate)}
+                        </td>
+                        <td className={cx('td text-slate-300', l.sapExpirationDate && l.sapExpirationDate !== l.expirationDate && 'text-amber-300')}>
+                          {formatDate(l.expirationDate)}
+                        </td>
+                        <td className={cx('td', l.sapEffectiveDate && l.sapEffectiveDate !== l.effectiveDate ? 'text-amber-300' : 'text-slate-400')}>
+                          {l.sapEffectiveDate ? formatDate(l.sapEffectiveDate) : '—'}
+                        </td>
+                        <td className={cx('td', l.sapExpirationDate && l.sapExpirationDate !== l.expirationDate ? 'text-amber-300' : 'text-slate-400')}>
+                          {l.sapExpirationDate ? formatDate(l.sapExpirationDate) : '—'}
+                        </td>
+                        <td className="td max-w-[11rem] text-[11px] text-slate-300" title={dateDiffLabel(l)}>
+                          {dateDiffLabel(l)}
                         </td>
                         <td className="td font-mono text-[11px] text-slate-500">{l.batchId}</td>
                         <td className="td text-slate-500" title={formatDateTime(l.receivedAt)}>
