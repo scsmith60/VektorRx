@@ -57,6 +57,30 @@ function fail(error: { message: string } | null): void {
   if (error) throw new Error(error.message)
 }
 
+/** Next contract value after every number that starts with this digit prefix. */
+function prefixEnd(prefix: string): string {
+  const chars = [...prefix]
+  for (let i = chars.length - 1; i >= 0; i--) {
+    if (chars[i] < '9') {
+      chars[i] = String.fromCharCode(chars[i].charCodeAt(0) + 1)
+      return chars.slice(0, i + 1).join('')
+    }
+  }
+  return `${prefix}:`
+}
+
+/** Digit searches match a contract prefix. Range bounds use the contract index; LIKE does not. */
+function contractPrefixFilter(term: string): string | null {
+  const digits = term.replace(/\s+/g, '')
+  if (!/^\d{4,12}$/.test(digits)) return null
+  const prefixes = digits.startsWith('0')
+    ? [digits]
+    : [...new Set([digits, digits.padStart(10, '0')])]
+  return prefixes
+    .map((prefix) => `and(contract_number.gte.${prefix},contract_number.lt.${prefixEnd(prefix)})`)
+    .join(',')
+}
+
 /** PostgREST caps responses (default 1000 rows) - page through with stable ordering. */
 async function fetchAll(
   build: (from: number, to: number) => PromiseLike<{ data: Row[] | null; error: { message: string } | null }>,
@@ -670,10 +694,9 @@ export const supabaseSource: DataSource = {
     if (req.reasonCode) q = q.eq('reason_code', req.reasonCode)
     const term = req.query?.trim() ?? ''
     if (term) {
-      const digits = term.replace(/\s+/g, '')
-      if (/^\d{4,12}$/.test(digits)) {
-        const variants = [...new Set([digits, digits.replace(/^0+/, '') || '0', digits.padStart(10, '0')])]
-        q = q.in('contract_number', variants)
+      const prefix = contractPrefixFilter(term)
+      if (prefix) {
+        q = q.or(prefix)
       } else {
         const pattern = `%${term.replace(/[%_\\]/g, '\\$&')}%`
         const quoted = `"${pattern.replace(/"/g, '\\"')}"`
@@ -710,10 +733,9 @@ export const supabaseSource: DataSource = {
       .gte('received_at', since.toISOString())
       .order('received_at', { ascending: false })
       .limit(500)
-    const digits = term.replace(/\s+/g, '')
-    if (/^\d{4,12}$/.test(digits)) {
-      const variants = [...new Set([digits, digits.replace(/^0+/, '') || '0', digits.padStart(10, '0')])]
-      q = q.in('contract_number', variants)
+    const prefix = contractPrefixFilter(term)
+    if (prefix) {
+      q = q.or(prefix)
     } else {
       const pattern = `%${term.replace(/[%_\\]/g, '\\$&')}%`
       const quoted = `"${pattern.replace(/"/g, '\\"')}"`

@@ -155,6 +155,7 @@ export function ExceptionWorkbench(p: Props) {
   const [cursor, setCursor] = useState<{ receivedAt: string; id: string } | null>(null)
   const [hasMore, setHasMore] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
   const pageRequest = useRef(0)
   const listRef = useRef<HTMLDivElement | null>(null)
@@ -180,6 +181,7 @@ export function ExceptionWorkbench(p: Props) {
       if (view === 'RULES') return
       const id = reset ? ++pageRequest.current : pageRequest.current
       setLoadingMore(true)
+      if (reset) setLoadError(null)
       try {
         const page = await listWorkbenchExceptions(timeframe, {
           view,
@@ -197,6 +199,10 @@ export function ExceptionWorkbench(p: Props) {
         })
         setCursor(page.next)
         setHasMore(Boolean(page.next))
+      } catch (err) {
+        if (id !== pageRequest.current) return
+        setLoadError(err instanceof Error ? err.message : 'Could not load exceptions')
+        if (reset) setRows([])
       } finally {
         if (id === pageRequest.current) setLoadingMore(false)
       }
@@ -486,7 +492,7 @@ export function ExceptionWorkbench(p: Props) {
         {tabBtn('QUIETED', 'Quieted Lines', counts.quieted, '3')}
         {tabBtn('RULES', 'Quiet Rules', rules.length, '4')}
         {view !== 'RULES' && (
-        <div className="relative ml-auto w-64 py-1.5">
+        <div className="relative ml-auto w-80 py-1.5">
           <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             className="input !pl-8 !pr-7"
@@ -581,8 +587,8 @@ export function ExceptionWorkbench(p: Props) {
           >
             {shown.length === 0 ? (
               <EmptyState
-                title={view === 'QUIETED' ? 'No quieted lines' : 'No active exceptions'}
-                hint={view === 'QUIETED' ? 'Lines you quiet appear here with who / when / why, and can be restored in one click.' : 'Nothing received in the last 30 days matches this search and these filters - or the queue is clear.'}
+                title={loadError ? 'Could not load exceptions' : view === 'QUIETED' ? 'No quieted lines' : 'No active exceptions'}
+                hint={loadError ?? (view === 'QUIETED' ? 'Lines you quiet appear here with who / when / why, and can be restored in one click.' : 'Nothing received in the last 30 days matches this search and these filters - or the queue is clear.')}
               />
             ) : (
               <table className="w-full border-collapse">
