@@ -58,9 +58,15 @@ interface Props {
   onDeleteRule: (rule: QuietRule) => Promise<boolean>
 }
 
+function cents(n: number): number {
+  return Math.round(n * 100) / 100
+}
+
 function priceVar(l: Edi845ExceptionLine): number | null {
   if (l.ediPrice == null || l.sapPrice == null || l.sapPrice === 0) return null
-  return ((l.ediPrice - l.sapPrice) / l.sapPrice) * 100
+  const sap = cents(l.sapPrice)
+  if (sap === 0) return null
+  return ((cents(l.ediPrice) - sap) / sap) * 100
 }
 
 function compareBy(key: SortKey, a: Edi845ExceptionLine, b: Edi845ExceptionLine): number {
@@ -642,7 +648,7 @@ export function ExceptionWorkbench(p: Props) {
                   {shown.map((l) => {
                     const isSel = selected.has(l.id)
                     const isFocus = focusId === l.id
-                    const variance = l.ediPrice !== undefined && l.sapPrice ? ((l.ediPrice - l.sapPrice) / l.sapPrice) * 100 : undefined
+                    const variance = priceVar(l) ?? undefined
                     return (
                       <tr
                         key={l.id}
