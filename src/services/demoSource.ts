@@ -240,6 +240,25 @@ export const demoSource: DataSource = {
     return saved
   },
 
+  async listExceptions(req): Promise<{ rows: Edi845ExceptionLine[]; next: { receivedAt: string; id: string } | null }> {
+    await sleep(40)
+    const sinceMs = req.since.getTime()
+    const term = req.query?.trim().toLowerCase() ?? ''
+    const { lines } = resolveExceptions(new Date())
+    let rows = lines
+      .filter((line) => new Date(line.receivedAt).getTime() >= sinceMs)
+      .filter((line) => (req.view === 'QUIETED' ? line.isQuieted : line.category === req.view && (req.showQuieted || !line.isQuieted)))
+      .filter((line) => !req.reasonCode || line.reasonCode === req.reasonCode)
+      .filter((line) => !term || [line.contractNumber, line.ndc, line.manufacturer, line.customerName, line.deaNumber, line.hin, line.id340b, line.batchId, line.reasonCode, line.itemDescription].filter(Boolean).join(' ').toLowerCase().includes(term))
+      .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt) || b.id.localeCompare(a.id))
+    if (req.cursor) {
+      rows = rows.filter((line) => line.receivedAt < req.cursor!.receivedAt || (line.receivedAt === req.cursor!.receivedAt && line.id < req.cursor!.id))
+    }
+    const page = rows.slice(0, req.limit)
+    const last = page[page.length - 1]
+    return { rows: page, next: page.length === req.limit && last ? { receivedAt: last.receivedAt, id: last.id } : null }
+  },
+
   async searchExceptions(query, since): Promise<Edi845ExceptionLine[]> {
     await sleep(40)
     const term = query.trim().toLowerCase()

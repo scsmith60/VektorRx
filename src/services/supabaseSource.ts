@@ -652,6 +652,53 @@ export const supabaseSource: DataSource = {
     return mapSchedule(data as Row)
   },
 
+  async listExceptions(req): Promise<{ rows: Edi845ExceptionLine[]; next: { receivedAt: string; id: string } | null }> {
+    const sb = requireSupabase()
+    let q = sb
+      .from('edi845_exceptions')
+      .select('*')
+      .is('resolved_at', null)
+      .gte('received_at', req.since.toISOString())
+      .order('received_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(req.limit)
+    if (req.view === 'QUIETED') q = q.eq('is_quieted', true)
+    else {
+      q = q.eq('category', req.view)
+      if (!req.showQuieted) q = q.eq('is_quieted', false)
+    }
+    if (req.reasonCode) q = q.eq('reason_code', req.reasonCode)
+    const term = req.query?.trim() ?? ''
+    if (term) {
+      const digits = term.replace(/\s+/g, '')
+      if (/^\d{4,12}$/.test(digits)) {
+        const variants = [...new Set([digits, digits.replace(/^0+/, '') || '0', digits.padStart(10, '0')])]
+        q = q.in('contract_number', variants)
+      } else {
+        const pattern = `%${term.replace(/[%_\\]/g, '\\$&')}%`
+        const quoted = `"${pattern.replace(/"/g, '\\"')}"`
+        q = q.or(
+          ['contract_number', 'ndc', 'manufacturer', 'customer_name', 'dea_number', 'hin', 'id_340b', 'batch_id', 'reason_code', 'item_description']
+            .map((column) => `${column}.ilike.${quoted}`)
+            .join(','),
+        )
+      }
+    }
+    if (req.cursor) {
+      const at = `"${req.cursor.receivedAt}"`
+      const id = `"${req.cursor.id.replace(/"/g, '')}"`
+      q = q.or(`received_at.lt.${at},and(received_at.eq.${at},id.lt.${id})`)
+    }
+    const { data, error } = await q
+    fail(error)
+    const rows = ((data ?? []) as Row[]).map(mapException)
+    const last = rows[rows.length - 1]
+    return {
+      rows,
+      next: rows.length === req.limit && last ? { receivedAt: last.receivedAt, id: last.id } : null,
+    }
+  },
+
   async searchExceptions(query, since): Promise<Edi845ExceptionLine[]> {
     const term = query.trim()
     if (!term) return []

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, BellOff, Bell, Download, Keyboard, Search, VolumeX, X } from 'lucide-react'
 import type { Edi845ExceptionLine, ExceptionCategory, ExceptionCode, QuietDraft, QuietRule, QuietRuleDraft, Timeframe } from '../types'
-import { searchOpenExceptions } from '../services/vektorRxApi'
+import { listWorkbenchExceptions } from '../services/vektorRxApi'
 import { EXCEPTION_RECEIVED_DAYS } from '../lib/dates'
 import type { Permissions } from '../auth/roles'
 import { CATEGORY_LABELS, EXCEPTION_CODES, SEVERITY_RANK } from '../lib/labels'
-import { downloadCsv, exceptionHaystack, fmtMoney, matchesQuery } from '../lib/format'
+import { downloadCsv, fmtMoney } from '../lib/format'
 import { formatDate, formatDateTime, relativeTime } from '../lib/dates'
 import { Badge, EmptyState, Modal, SectionHeader } from './ui'
 import { cx, severityTone } from './uiUtils'
@@ -41,7 +41,7 @@ type SortKey =
   | 'dateDiff'
   | 'batch'
   | 'received'
-const ROW_CAP = 400
+const PAGE_SIZE = 200
 
 interface Props {
   exceptions: Edi845ExceptionLine[]
@@ -150,8 +150,14 @@ export function ExceptionWorkbench(p: Props) {
   const { exceptions, rules, showQuieted, perms, timeframe } = p
   const [view, setView] = useState<View>('PRICING_845')
   const [query, setQuery] = useState('')
-  const [remoteMatches, setRemoteMatches] = useState<Edi845ExceptionLine[] | null>(null)
-  const [searching, setSearching] = useState(false)
+  const [debouncedQuery, setDebouncedQuery] = useState('')
+  const [rows, setRows] = useState<Edi845ExceptionLine[]>([])
+  const [cursor, setCursor] = useState<{ receivedAt: string; id: string } | null>(null)
+  const [hasMore, setHasMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const pageRequest = useRef(0)
+  const listRef = useRef<HTMLDivElement | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [focusId, setFocusId] = useState<string | null>(null)
   const [codeFilter, setCodeFilter] = useState<ExceptionCode | null>(null)
@@ -165,41 +171,48 @@ export function ExceptionWorkbench(p: Props) {
   const rowRefs = useRef(new Map<string, HTMLTableRowElement>())
 
   useEffect(() => {
-    const term = query.trim()
-    if (!term) {
-      setRemoteMatches(null)
-      setSearching(false)
-      return
-    }
-    let cancelled = false
-    setSearching(true)
-    const timer = window.setTimeout(() => {
-      void searchOpenExceptions(term, timeframe)
-        .then((rows) => {
-          if (!cancelled) setRemoteMatches(rows)
-        })
-        .catch(() => {
-          if (!cancelled) setRemoteMatches(null)
-        })
-        .finally(() => {
-          if (!cancelled) setSearching(false)
-        })
-    }, 250)
-    return () => {
-      cancelled = true
-      window.clearTimeout(timer)
-    }
-  }, [query, timeframe])
+    const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 250)
+    return () => window.clearTimeout(timer)
+  }, [query])
 
-  const searched = useMemo(() => {
-    const local = exceptions.filter((l) => matchesQuery(exceptionHaystack(l), query))
-    if (!query.trim() || !remoteMatches) return local
-    const byId = new Map(local.map((l) => [l.id, l]))
-    for (const line of remoteMatches) {
-      if (matchesQuery(exceptionHaystack(line), query) && !byId.has(line.id)) byId.set(line.id, line)
-    }
-    return [...byId.values()]
-  }, [exceptions, query, remoteMatches])
+  const loadPage = useCallback(
+    async (reset: boolean, nextCursor: { receivedAt: string; id: string } | null) => {
+      if (view === 'RULES') return
+      const id = reset ? ++pageRequest.current : pageRequest.current
+      setLoadingMore(true)
+      try {
+        const page = await listWorkbenchExceptions(timeframe, {
+          view,
+          query: debouncedQuery,
+          reasonCode: codeFilter ?? undefined,
+          showQuieted,
+          cursor: reset ? undefined : nextCursor ?? undefined,
+          limit: PAGE_SIZE,
+        })
+        if (id !== pageRequest.current) return
+        setRows((current) => {
+          if (reset) return page.rows
+          const seen = new Set(current.map((line) => line.id))
+          return [...current, ...page.rows.filter((line) => !seen.has(line.id))]
+        })
+        setCursor(page.next)
+        setHasMore(Boolean(page.next))
+      } finally {
+        if (id === pageRequest.current) setLoadingMore(false)
+      }
+    },
+    [view, debouncedQuery, codeFilter, showQuieted, timeframe],
+  )
+
+  useEffect(() => {
+    setRows([])
+    setCursor(null)
+    setHasMore(false)
+    if (view === 'RULES') return
+    void loadPage(true, null)
+  }, [loadPage, view])
+
+  const searched = rows
   const counts = useMemo(() => {
     if (p.totalCounts) return p.totalCounts
     const all = exceptions
@@ -209,9 +222,6 @@ export function ExceptionWorkbench(p: Props) {
       quieted: all.filter((l) => l.isQuieted).length,
     }
   }, [exceptions, p.totalCounts])
-  const totalOpen = counts.pricing + counts.roster + counts.quieted
-  const isCapped = totalOpen > exceptions.length
-
   const queueBase = useMemo(() => {
     if (view === 'QUIETED') return searched.filter((l) => l.isQuieted)
     if (view === 'RULES') return []
@@ -230,7 +240,7 @@ export function ExceptionWorkbench(p: Props) {
     return [...rows].sort((a, b) => compareBy(sort.key, a, b) * dir || b.receivedAt.localeCompare(a.receivedAt))
   }, [queueBase, codeFilter, sort])
 
-  const shown = useMemo(() => visible.slice(0, ROW_CAP), [visible])
+  const shown = visible
   // Selection only ever refers to rows that still exist in the current view.
   const selLines = useMemo(() => visible.filter((l) => selected.has(l.id)), [visible, selected])
   const focusLine = shown.find((l) => l.id === focusId) ?? null
@@ -391,12 +401,35 @@ export function ExceptionWorkbench(p: Props) {
     </th>
   )
 
-  const exportCsv = () =>
-    downloadCsv(
-      `vektorrx-845-${view.toLowerCase()}.csv`,
-      ['id', 'category', 'reasonCode', 'severity', 'contractNumber', 'manufacturer', 'gpo', 'sourceAgent', 'ndc', 'itemDescription', 'sapProductNumber', 'ediPrice', 'sapPrice', 'uom', 'customerName', 'customerAccount', 'tradeOrg', 'fuzzyMatch', 'fuzzyMatchReason', 'fuzzySapName', 'deaNumber', 'hin', 'id340b', 'dateScope', 'effectiveDate', 'expirationDate', 'sapEffectiveDate', 'sapExpirationDate', 'batchId', 'receivedAt', 'isQuieted', 'quietReason', 'quietedBy', 'quietedAt', 'quietExpiresAt'],
-      visible as unknown as Record<string, unknown>[],
-    )
+  const exportCsv = async () => {
+    if (view === 'RULES' || exporting) return
+    setExporting(true)
+    try {
+      const all: Edi845ExceptionLine[] = []
+      let next: { receivedAt: string; id: string } | null = null
+      do {
+        const page = await listWorkbenchExceptions(timeframe, {
+          view,
+          query: debouncedQuery,
+          reasonCode: codeFilter ?? undefined,
+          showQuieted,
+          cursor: next ?? undefined,
+          limit: 1000,
+        })
+        all.push(...page.rows)
+        next = page.next
+      } while (next)
+      const dir = sort.dir === 'asc' ? 1 : -1
+      const ordered = [...all].sort((a, b) => compareBy(sort.key, a, b) * dir || b.receivedAt.localeCompare(a.receivedAt))
+      downloadCsv(
+        `vektorrx-845-${view.toLowerCase()}.csv`,
+        ['id', 'category', 'reasonCode', 'severity', 'contractNumber', 'manufacturer', 'gpo', 'sourceAgent', 'ndc', 'itemDescription', 'sapProductNumber', 'ediPrice', 'sapPrice', 'uom', 'customerName', 'customerAccount', 'tradeOrg', 'fuzzyMatch', 'fuzzyMatchReason', 'fuzzySapName', 'deaNumber', 'hin', 'id340b', 'dateScope', 'effectiveDate', 'expirationDate', 'sapEffectiveDate', 'sapExpirationDate', 'batchId', 'receivedAt', 'isQuieted', 'quietReason', 'quietedBy', 'quietedAt', 'quietExpiresAt'],
+        ordered as unknown as Record<string, unknown>[],
+      )
+    } finally {
+      setExporting(false)
+    }
+  }
 
   const confirmQuiet = async (draft: QuietDraft, rule?: QuietRuleDraft) => {
     if (!quietTargets) return
@@ -440,8 +473,8 @@ export function ExceptionWorkbench(p: Props) {
               <Keyboard size={13} /> Shortcuts
             </button>
             {view !== 'RULES' && (
-              <button className="btn" onClick={exportCsv} disabled={!visible.length}>
-                <Download size={13} /> CSV
+              <button className="btn" onClick={() => void exportCsv()} disabled={exporting || (!visible.length && !hasMore)}>
+                <Download size={13} /> {exporting ? 'Exporting…' : 'CSV'}
               </button>
             )}
           </>
@@ -472,8 +505,9 @@ export function ExceptionWorkbench(p: Props) {
         )}
         <span className="px-2 text-[11px] text-slate-500">
           Received in the last {EXCEPTION_RECEIVED_DAYS} days
-          {searching ? ' — searching' : ''}
-          {isCapped ? ` — loaded top ${exceptions.length.toLocaleString()} of ${totalOpen.toLocaleString()}` : ''}
+          {loadingMore ? ' — loading' : ''}
+          {` — showing ${shown.length.toLocaleString()}`}
+          {hasMore ? ', scroll for the rest' : ''}
         </span>
       </div>
 
@@ -536,7 +570,15 @@ export function ExceptionWorkbench(p: Props) {
             {!perms.canQuiet && <Badge tone="amber">Read-only role</Badge>}
           </div>
 
-          <div className="max-h-[56vh] overflow-auto">
+          <div
+            ref={listRef}
+            className="max-h-[56vh] overflow-auto"
+            onScroll={(e) => {
+              const el = e.currentTarget
+              if (!hasMore || loadingMore) return
+              if (el.scrollTop + el.clientHeight >= el.scrollHeight - 240) void loadPage(false, cursor)
+            }}
+          >
             {shown.length === 0 ? (
               <EmptyState
                 title={view === 'QUIETED' ? 'No quieted lines' : 'No active exceptions'}
@@ -804,8 +846,9 @@ export function ExceptionWorkbench(p: Props) {
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-obsidian-700/70 px-4 py-1.5 text-[11px] text-slate-500">
             <span>
-              Showing {shown.length} of {visible.length}
-              {visible.length > ROW_CAP && ' (narrow with search or reason chips to see the rest)'}
+              Showing {shown.length.toLocaleString()}
+              {hasMore ? ' — scroll to load more' : ''}
+              {loadingMore ? ' — loading' : ''}
             </span>
             <span className="hidden md:inline">
               <span className="kbd">j</span> <span className="kbd">k</span> move &middot; <span className="kbd">x</span> select &middot; <span className="kbd">a</span> all &middot; <span className="kbd">q</span> quiet &middot; <span className="kbd">u</span> restore &middot; <span className="kbd">?</span> help

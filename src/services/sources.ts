@@ -14,6 +14,7 @@ import type {
   ExpiryKind,
   ExpirySummary,
   ManagedUser,
+  ExceptionCode,
   QueryRequest,
   QueryResult,
   QuietDraft,
@@ -40,6 +41,21 @@ export interface RawData {
   expiry?: ExpirySummary
 }
 
+export interface ExceptionPageRequest {
+  since: Date
+  view: 'PRICING_845' | 'ROSTERING_845' | 'QUIETED'
+  query?: string
+  reasonCode?: ExceptionCode
+  showQuieted?: boolean
+  cursor?: { receivedAt: string; id: string }
+  limit: number
+}
+
+export interface ExceptionPage {
+  rows: Edi845ExceptionLine[]
+  next: { receivedAt: string; id: string } | null
+}
+
 /**
  * Contract implemented by the Supabase source (production) and the in-browser demo source.
  * Wire a different backend (REST/GraphQL/SAP middleware) by implementing this interface.
@@ -49,6 +65,8 @@ export interface DataSource {
   load(since: Date, now: Date, exceptionSince?: Date): Promise<RawData>
   /** Open exception rows received since `since`, looked up in the database rather than the loaded page. */
   searchExceptions(query: string, since: Date): Promise<Edi845ExceptionLine[]>
+  /** One page of the workbench queue. `next` is the cursor for the following page. */
+  listExceptions(req: ExceptionPageRequest): Promise<ExceptionPage>
   quiet(ids: string[], draft: QuietDraft, actor: AppUser): Promise<void>
   unquiet(ids: string[], actor: AppUser): Promise<void>
   createRule(draft: QuietRuleDraft, actor: AppUser): Promise<{ rule: QuietRule; matched: number }>

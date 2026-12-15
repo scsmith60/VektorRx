@@ -35,7 +35,7 @@ import { normalizeQuiet } from '../lib/quiet'
 import { buildEdiStats, buildEmailSummary, buildWeeklyHighlight, buildYtdHighlight } from './aggregate'
 import { demoColumns, demoSource } from './demoSource'
 import { supabaseSource } from './supabaseSource'
-import type { DataSource } from './sources'
+import type { DataSource, ExceptionPage, ExceptionPageRequest } from './sources'
 
 export const activeSource: DataSource = isSupabaseConfigured ? supabaseSource : demoSource
 
@@ -140,6 +140,13 @@ export const runQuery = (req: QueryRequest): Promise<QueryResult> => activeSourc
 /** Search open 845 exceptions received in the current exception window. */
 export function searchOpenExceptions(query: string, timeframe: Timeframe): Promise<Edi845ExceptionLine[]> {
   return activeSource.searchExceptions(query, exceptionWindowStart(timeframe))
+}
+
+export function listWorkbenchExceptions(
+  timeframe: Timeframe,
+  req: Omit<ExceptionPageRequest, 'since'>,
+): Promise<ExceptionPage> {
+  return activeSource.listExceptions({ ...req, since: exceptionWindowStart(timeframe) })
 }
 export const runLiveEdiLookup = (params: EdiLookupParams, actor: AppUser): Promise<EdiLookupResult> =>
   activeSource.liveEdiLookup(params, actor)
