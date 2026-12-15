@@ -279,12 +279,26 @@ function chunk<T>(arr: T[], size: number): T[][] {
  * Health of the EDI 845 pipeline only. Heartbeats from other writers (e.g. the 'outlook-flow' email feed)
  * are deliberately ignored here - they say nothing about whether the Vortex agent is alive.
  */
+/** Soft dumps — dupe twins / already in Not Loaded. Must not light "staging failed". */
+function isTerminalMiraStagingMessage(message: string | null | undefined): boolean {
+  const m = (message ?? '').trim()
+  if (!m) return false
+  return (
+    /^mira-(dedupe|park|awaiting-sap)\b/i.test(m) ||
+    /contract not in (fabric|sap)/i.test(m) ||
+    /stop reprocessing/i.test(m) ||
+    /superseded by newer pending batch/i.test(m)
+  )
+}
+
 async function loadMiraStagingHealth(): Promise<SyncStatus['miraStaging']> {
   const sb = requireSupabase()
   const { data, error } = await sb
     .from('mira_staging_batches')
-    .select('status,error_message,updated_at')
-    .in('status', ['pending', 'processing', 'error'])
+    .select(
+      'id,kind,contract_number,manufacturer,status,error_message,line_count,source_filename,updated_at',
+    )
+    .in('status', ['pending', 'processing', 'error', 'skipped'])
     .order('updated_at', { ascending: false })
     .limit(200)
   // Table missing / RLS — treat as empty so EDI sync health still loads.
@@ -293,21 +307,39 @@ async function loadMiraStagingHealth(): Promise<SyncStatus['miraStaging']> {
   let pending = 0
   let processing = 0
   let errorCount = 0
+  let skipped = 0
   let latestError: string | undefined
+  const recent: NonNullable<SyncStatus['miraStaging']>['recent'] = []
   for (const r of rows) {
     const st = s(r.status)
+    const msg = os(r.error_message)
+    // Legacy agents wrote parks/dupes as status=error — treat as skipped for the chip.
+    const soft = st === 'skipped' || (st === 'error' && isTerminalMiraStagingMessage(msg))
     if (st === 'pending') pending += 1
     else if (st === 'processing') processing += 1
+    else if (soft) skipped += 1
     else if (st === 'error') {
       errorCount += 1
-      if (!latestError) {
-        const msg = os(r.error_message)
-        if (msg) latestError = msg
-      }
+      if (!latestError && msg) latestError = msg
+    }
+    if (recent.length < 40) {
+      recent.push({
+        id: s(r.id),
+        kind: s(r.kind),
+        contractNumber: s(r.contract_number),
+        manufacturer: os(r.manufacturer),
+        status: soft && st === 'error' ? 'skipped' : st,
+        lineCount: Number(r.line_count ?? 0) || 0,
+        sourceFilename: os(r.source_filename),
+        errorMessage: msg,
+        updatedAt: os(r.updated_at),
+      })
     }
   }
-  if (pending + processing + errorCount === 0) return { pending: 0, processing: 0, error: 0 }
-  return { pending, processing, error: errorCount, latestError }
+  if (pending + processing + errorCount + skipped === 0) {
+    return { pending: 0, processing: 0, error: 0, skipped: 0, recent: [] }
+  }
+  return { pending, processing, error: errorCount, skipped, latestError, recent }
 }
 
 async function loadSync(): Promise<SyncStatus> {

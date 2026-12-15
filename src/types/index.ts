@@ -443,13 +443,30 @@ export interface PeriodHighlight {
  */
 export type SyncState = 'LIVE' | 'SYNCING' | 'STALE' | 'OFFLINE' | 'ERROR' | 'DEMO'
 
+/** One row from mira_staging_batches for Manual staging visibility. */
+export interface MiraStagingBatchRow {
+  id: string
+  kind: string
+  contractNumber: string
+  manufacturer?: string
+  status: string
+  lineCount: number
+  sourceFilename?: string
+  errorMessage?: string
+  updatedAt?: string
+}
+
 /** MIRA manual staging inbox on Supabase (agent polls → exceptions / archive). */
 export interface MiraStagingHealth {
   pending: number
   processing: number
   error: number
-  /** Newest error_message among error batches, if any. */
+  /** Soft dumps (dupe / already-unloaded) — not counted as staging failed. */
+  skipped: number
+  /** Newest real error_message among error batches, if any. */
   latestError?: string
+  /** Recent pending / processing / error / skipped for Admin visibility. */
+  recent: MiraStagingBatchRow[]
 }
 
 export interface SyncStatus {

@@ -47,16 +47,23 @@ const SYNC_NOTICE: Partial<Record<SyncStatus['state'], { title: string; tone: st
 
 /** Compact Manual-staging pill — same silhouette as the Live chip; violet = queue, rose = fail. */
 function MiraStagingChip({ mira }: { mira: MiraStagingHealth }) {
-  const { pending, processing, error, latestError } = mira
+  const { pending, processing, error, skipped = 0, latestError } = mira
   const queued = pending + processing
+  // Soft dumps (dupe / already-unloaded) alone must not light "staging failed".
   if (error <= 0 && queued <= 0) return null
 
   const failing = error > 0
   const tip = failing
-    ? [latestError, queued > 0 ? `${queued} still queued` : null, 'Auto-retries about every 5 min']
+    ? [latestError, queued > 0 ? `${queued} still queued` : null, 'Open Admin → Manual staging for the list', 'Auto-retries about every 5 min']
         .filter(Boolean)
         .join(' · ')
-    : `${queued} manual batch${queued === 1 ? '' : 'es'} waiting for the Vortex agent`
+    : [
+        `${queued} manual batch${queued === 1 ? '' : 'es'} waiting for the Vortex agent`,
+        skipped > 0 ? `${skipped} dumped (dupe/park)` : null,
+        'Open Admin → Manual staging for detail',
+      ]
+        .filter(Boolean)
+        .join(' · ')
 
   return (
     <div

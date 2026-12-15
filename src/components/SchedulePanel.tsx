@@ -297,7 +297,11 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
             )}
           </div>
 
-          {miraStaging && (miraStaging.error > 0 || miraStaging.pending + miraStaging.processing > 0) && (
+          {miraStaging &&
+            (miraStaging.error > 0 ||
+              miraStaging.pending + miraStaging.processing > 0 ||
+              (miraStaging.skipped ?? 0) > 0 ||
+              (miraStaging.recent?.length ?? 0) > 0) && (
             <div
               className={
                 miraStaging.error > 0
@@ -305,7 +309,7 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
                   : 'overflow-hidden rounded-md border border-violet-500/25 bg-gradient-to-br from-violet-500/10 via-obsidian-850 to-obsidian-850 p-3 shadow-[inset_3px_0_0_0_rgb(139_92_246)]'
               }
             >
-              <div className="mb-2 flex items-center gap-2">
+              <div className="mb-2 flex flex-wrap items-center gap-2">
                 <span className="panel-title">Manual staging</span>
                 <Badge tone="violet" title="Digitized email / file loads via MIRA — not EDI 845">
                   Manual
@@ -313,6 +317,11 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
                 {miraStaging.error > 0 ? <Badge tone="rose">{miraStaging.error} failed</Badge> : null}
                 {miraStaging.processing > 0 ? <Badge tone="cyan">{miraStaging.processing} running</Badge> : null}
                 {miraStaging.pending > 0 ? <Badge tone="slate">{miraStaging.pending} pending</Badge> : null}
+                {(miraStaging.skipped ?? 0) > 0 ? (
+                  <Badge tone="slate" title="Dupes / already in Contracts Not Loaded — dumped, not failures">
+                    {miraStaging.skipped} dumped
+                  </Badge>
+                ) : null}
               </div>
               {miraStaging.error > 0 ? (
                 <>
@@ -323,11 +332,62 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
                     Auto-retry every ~5 min · no SQL reset needed
                   </p>
                 </>
-              ) : (
+              ) : miraStaging.pending + miraStaging.processing > 0 ? (
                 <p className="text-[11px] leading-relaxed text-slate-400">
                   Waiting for the Vortex agent tick on the VPN laptop. Same exception rules as EDI once processed.
                 </p>
+              ) : (
+                <p className="text-[11px] leading-relaxed text-slate-400">
+                  No active queue — dumped rows are dupe or already in Contracts Not Loaded.
+                </p>
               )}
+              {(miraStaging.recent?.length ?? 0) > 0 ? (
+                <div className="mt-3 max-h-56 overflow-auto rounded border border-obsidian-600/80">
+                  <table className="w-full text-left text-[11px]">
+                    <thead className="sticky top-0 bg-obsidian-900 text-[10px] uppercase tracking-wider text-slate-500">
+                      <tr>
+                        <th className="px-2 py-1.5 font-medium">Status</th>
+                        <th className="px-2 py-1.5 font-medium">Contract</th>
+                        <th className="px-2 py-1.5 font-medium">Kind</th>
+                        <th className="px-2 py-1.5 font-medium">Lines</th>
+                        <th className="px-2 py-1.5 font-medium">Why / file</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {miraStaging.recent.map((row) => (
+                        <tr key={row.id} className="border-t border-obsidian-700/70 text-slate-300">
+                          <td className="px-2 py-1.5 tabular-nums">
+                            <span
+                              className={
+                                row.status === 'error'
+                                  ? 'text-rose-300'
+                                  : row.status === 'skipped'
+                                    ? 'text-slate-500'
+                                    : row.status === 'processing'
+                                      ? 'text-cyan-300'
+                                      : 'text-violet-300'
+                              }
+                            >
+                              {row.status}
+                            </span>
+                          </td>
+                          <td className="max-w-[7rem] truncate px-2 py-1.5 font-mono" title={row.contractNumber}>
+                            {row.contractNumber || '—'}
+                          </td>
+                          <td className="px-2 py-1.5">{row.kind}</td>
+                          <td className="px-2 py-1.5 tabular-nums">{row.lineCount}</td>
+                          <td
+                            className="max-w-[14rem] truncate px-2 py-1.5 text-slate-500"
+                            title={row.errorMessage || row.sourceFilename || ''}
+                          >
+                            {row.errorMessage || row.sourceFilename || '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
             </div>
           )}
           <div className="rounded-md border border-obsidian-600 bg-obsidian-850 p-3">
