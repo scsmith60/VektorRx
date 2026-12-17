@@ -127,7 +127,7 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: 30 | 
         ? ['kind', 'bucket', 'contractNumber', 'ndc', 'productNumber', 'productDescription', 'manufacturer', 'gpoName', 'agreementName', 'endDate']
         : kind === 'ROSTER'
           ? ['kind', 'bucket', 'contractNumber', 'customerAccount', 'customerName', 'manufacturer', 'gpoName', 'agreementName', 'endDate']
-          : ['kind', 'bucket', 'contractNumber', 'tradeOrg', 'tradeOrgName', 'manufacturer', 'gpoName', 'agreementName', 'endDate']
+          : ['kind', 'bucket', 'contractNumber', 'tradeOrg', 'tradeOrgName', 'manufacturer', 'gpoName', 'agreementName', 'endDate', 'contractEndDate']
 
   return (
     <Modal title={`${KIND_TITLE[kind]} — ${BAND_LABEL[bucket]}`} onClose={onClose} wide>
@@ -192,7 +192,8 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: 30 | 
                   {showTradeOrg && <th className="th">Trade org name</th>}
                   {showCustomer && <th className="th">Customer</th>}
                   {showNdc && <th className="th">NDC / Product</th>}
-                  <th className="th">Ends</th>
+                  <th className="th">{showTradeOrg ? 'Trade org ends' : 'Ends'}</th>
+                  {showTradeOrg && <th className="th">Contract ends</th>}
                   <th className="th">Days left</th>
                 </tr>
               </thead>
@@ -235,6 +236,7 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: 30 | 
                         </td>
                       )}
                       <td className="td font-mono text-slate-300">{r.endDate || '—'}</td>
+                      {showTradeOrg && <td className="td font-mono text-slate-300">{r.contractEndDate || '—'}</td>}
                       <td className="td">
                         {left == null ? (
                           <span className="text-slate-500">—</span>

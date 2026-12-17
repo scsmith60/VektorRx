@@ -425,6 +425,7 @@ export const demoSource: DataSource = {
       gpoName: `Demo GPO ${i % 3}`,
       agreementName: `Agreement WH110${String(i).padStart(3, '0')} demo`,
       endDate,
+      contractEndDate: kind === 'TRADE_ORG' ? new Date(base.getTime() + 120 * 86_400_000).toISOString().slice(0, 10) : null,
       ...extra,
     })
     const counts: Record<ExpiryKind, Record<number, number>> = {

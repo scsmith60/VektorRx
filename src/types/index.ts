@@ -551,7 +551,10 @@ export interface ExpiryDetailRow {
   manufacturer: string | null
   gpoName: string | null
   agreementName: string | null
+  /** Trade-org band: TradOrgValidTo. Other bands: the date that placed the row in the band. */
   endDate: string | null
+  /** Contract header end (ContractValidToDate). Filled on trade-org rows. */
+  contractEndDate: string | null
 }
 
 export interface DashboardSnapshot {

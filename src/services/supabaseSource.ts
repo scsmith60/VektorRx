@@ -890,7 +890,7 @@ export const supabaseSource: DataSource = {
     for (let from = 0; from < MAX_ROWS; from += PAGE) {
       const { data, error } = await requireSupabase()
         .from('contract_expiry_details')
-        .select('kind,bucket,contract_number,trade_org,trade_org_name,customer_account,customer_name,ndc,product_description,product_number,manufacturer,gpo_name,agreement_name,end_date')
+        .select('kind,bucket,contract_number,trade_org,trade_org_name,customer_account,customer_name,ndc,product_description,product_number,manufacturer,gpo_name,agreement_name,end_date,contract_end_date')
         .eq('kind', kind)
         .eq('bucket', bucket)
         .order('end_date', { ascending: true })
@@ -926,6 +926,7 @@ export const supabaseSource: DataSource = {
       gpoName: r.gpo_name ? s(r.gpo_name) : null,
       agreementName: r.agreement_name ? s(r.agreement_name) : null,
       endDate: r.end_date ? s(r.end_date) : null,
+      contractEndDate: r.contract_end_date ? s(r.contract_end_date) : null,
     }))
   },
 
