@@ -46,6 +46,8 @@ export interface ExceptionPageRequest {
   view: 'PRICING_845' | 'ROSTERING_845' | 'QUIETED'
   query?: string
   reasonCode?: ExceptionCode
+  /** When set, only lines whose contract number is in this list (roster: contract not loaded). */
+  contractNumbers?: string[]
   showQuieted?: boolean
   cursor?: { receivedAt: string; id: string }
   limit: number

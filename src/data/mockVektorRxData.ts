@@ -641,18 +641,35 @@ function seedRules(now: Date): QuietRule[] {
 
 let cached: MockDataset | undefined
 
+/** Demo only: customer-not-on-contract rows share a contract that is still not loaded, so the workbench pill has something to mark. */
+function tieRosterMissesToUnloaded(exceptions: Edi845ExceptionLine[], unloaded: UnloadedContractRecord[]) {
+  if (!unloaded.length) return
+  let i = 0
+  for (const line of exceptions) {
+    if (line.reasonCode !== 'CUSTOMER_NOT_ON_CONTRACT') continue
+    const contract = unloaded[i % unloaded.length]
+    line.contractNumber = contract.contractNumber
+    line.manufacturer = contract.manufacturer
+    line.gpo = contract.gpo
+    i++
+  }
+}
+
 export function getMockDataset(): MockDataset {
   if (cached) return cached
   const now = new Date()
   const emailData = genEmails(now)
+  const unloadedContracts = genUnloaded(now)
+  const exceptions = genExceptions(now)
+  tieRosterMissesToUnloaded(exceptions, unloadedContracts)
   cached = {
     now: now.toISOString(),
     emails: emailData.emails,
     emailMovements: emailData.movements,
     dailyStats: genDailyStats(now),
-    unloadedContracts: genUnloaded(now),
+    unloadedContracts,
     comparison: genComparison(now),
-    exceptions: genExceptions(now),
+    exceptions,
     quietRules: seedRules(now),
   }
   return cached

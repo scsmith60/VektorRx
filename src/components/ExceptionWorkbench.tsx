@@ -45,6 +45,8 @@ const PAGE_SIZE = 200
 
 interface Props {
   exceptions: Edi845ExceptionLine[]
+  /** Contract numbers still on Contracts Not Loaded. Roster lines for these are open because SAP has no contract to match. */
+  unloadedContractNumbers?: string[]
   timeframe: Timeframe
   totalCounts?: { pricing: number; roster: number; quieted: number }
   rules: QuietRule[]
@@ -56,6 +58,13 @@ interface Props {
   onCreateRule: (draft: QuietRuleDraft) => Promise<boolean>
   onToggleRule: (id: string, enabled: boolean) => Promise<boolean>
   onDeleteRule: (rule: QuietRule) => Promise<boolean>
+}
+
+function contractKeys(n: string): string[] {
+  const t = n.trim()
+  if (!t) return []
+  const stripped = t.replace(/^0+/, '') || t
+  return stripped === t ? [t] : [t, stripped]
 }
 
 function cents(n: number): number {
@@ -153,7 +162,7 @@ function isTyping(t: EventTarget | null): boolean {
 }
 
 export function ExceptionWorkbench(p: Props) {
-  const { exceptions, rules, showQuieted, perms, timeframe } = p
+  const { exceptions, unloadedContractNumbers = [], rules, showQuieted, perms, timeframe } = p
   const [view, setView] = useState<View>('PRICING_845')
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
@@ -168,6 +177,17 @@ export function ExceptionWorkbench(p: Props) {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [focusId, setFocusId] = useState<string | null>(null)
   const [codeFilter, setCodeFilter] = useState<ExceptionCode | null>(null)
+  const [unloadedOnly, setUnloadedOnly] = useState(false)
+  const unloadedKeys = useMemo(() => {
+    const keys = new Set<string>()
+    for (const n of unloadedContractNumbers) for (const k of contractKeys(n)) keys.add(k)
+    return keys
+  }, [unloadedContractNumbers])
+  const unloadedQueryNumbers = useMemo(() => [...unloadedKeys], [unloadedKeys])
+  const contractNotLoaded = useCallback(
+    (contractNumber: string) => contractKeys(contractNumber).some((k) => unloadedKeys.has(k)),
+    [unloadedKeys],
+  )
   const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'severity', dir: 'asc' })
   const [quietTargets, setQuietTargets] = useState<Edi845ExceptionLine[] | null>(null)
   const [ruleSeed, setRuleSeed] = useState<Partial<QuietRuleDraft> | null>(null)
@@ -192,7 +212,8 @@ export function ExceptionWorkbench(p: Props) {
         const page = await listWorkbenchExceptions(timeframe, {
           view,
           query: debouncedQuery,
-          reasonCode: codeFilter ?? undefined,
+          reasonCode: codeFilter ?? (view === 'ROSTERING_845' && unloadedOnly ? 'CUSTOMER_NOT_ON_CONTRACT' : undefined),
+          contractNumbers: view === 'ROSTERING_845' && unloadedOnly ? unloadedQueryNumbers : undefined,
           showQuieted,
           cursor: reset ? undefined : nextCursor ?? undefined,
           limit: PAGE_SIZE,
@@ -213,7 +234,7 @@ export function ExceptionWorkbench(p: Props) {
         if (id === pageRequest.current) setLoadingMore(false)
       }
     },
-    [view, debouncedQuery, codeFilter, showQuieted, timeframe],
+    [view, debouncedQuery, codeFilter, unloadedOnly, unloadedQueryNumbers, showQuieted, timeframe],
   )
 
   useEffect(() => {
@@ -263,6 +284,7 @@ export function ExceptionWorkbench(p: Props) {
     setSelected(new Set())
     setFocusId(null)
     setCodeFilter(null)
+    setUnloadedOnly(false)
   }
 
   const toggle = useCallback((id: string, on?: boolean) => {
@@ -423,7 +445,8 @@ export function ExceptionWorkbench(p: Props) {
         const page = await listWorkbenchExceptions(timeframe, {
           view,
           query: debouncedQuery,
-          reasonCode: codeFilter ?? undefined,
+          reasonCode: codeFilter ?? (view === 'ROSTERING_845' && unloadedOnly ? 'CUSTOMER_NOT_ON_CONTRACT' : undefined),
+          contractNumbers: view === 'ROSTERING_845' && unloadedOnly ? unloadedQueryNumbers : undefined,
           showQuieted,
           cursor: next ?? undefined,
           limit: 1000,
@@ -532,6 +555,18 @@ export function ExceptionWorkbench(p: Props) {
             <button className={cx('chip cursor-pointer ring-1', !codeFilter ? 'bg-vx-500/20 text-vx-300 ring-vx-500/40' : 'bg-obsidian-700 text-slate-400 ring-obsidian-500')} onClick={() => setCodeFilter(null)}>
               All ({queueBase.length})
             </button>
+            {view === 'ROSTERING_845' && unloadedKeys.size > 0 && (
+              <button
+                className={cx(
+                  'chip cursor-pointer ring-1',
+                  unloadedOnly ? 'bg-amber-500/20 text-amber-200 ring-amber-500/40' : 'bg-obsidian-700 text-slate-400 ring-obsidian-500 hover:text-slate-100',
+                )}
+                onClick={() => setUnloadedOnly((on) => !on)}
+                title="Roster lines whose contract is still on Contracts Not Loaded"
+              >
+                Contract not loaded
+              </button>
+            )}
             {codeCounts.map(([code, n]) => (
               <button
                 key={code}
@@ -732,6 +767,16 @@ export function ExceptionWorkbench(p: Props) {
                                     </Badge>
                                   )
                                 )}
+                              </div>
+                            )}
+                            {l.category === 'ROSTERING_845' && l.reasonCode === 'CUSTOMER_NOT_ON_CONTRACT' && contractNotLoaded(l.contractNumber) && (
+                              <div>
+                                <Badge
+                                  tone="amber"
+                                  title={`Contract ${l.contractNumber} is not loaded in SAP, so this roster line is open until that contract is posted.`}
+                                >
+                                  Contract not loaded
+                                </Badge>
                               </div>
                             )}
                             <div className="font-mono text-[10px] text-slate-500">

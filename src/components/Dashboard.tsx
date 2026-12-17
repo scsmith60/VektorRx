@@ -386,6 +386,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
                 <KpiStrip snapshot={snapshot} activeCounts={activeCounts} onNavigate={(t) => updatePrefs({ tab: t })} onOpenEmails={() => setEmailsOpen(true)} />
                 <ExceptionWorkbench
                   exceptions={snapshot.exceptions}
+                  unloadedContractNumbers={snapshot.unloadedContracts.map((c) => c.contractNumber)}
                   timeframe={snapshot.timeframe}
                   totalCounts={snapshot.exceptionCounts}
                   rules={snapshot.quietRules}

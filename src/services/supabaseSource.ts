@@ -754,6 +754,10 @@ export const supabaseSource: DataSource = {
       if (!req.showQuieted) q = q.eq('is_quieted', false)
     }
     if (req.reasonCode) q = q.eq('reason_code', req.reasonCode)
+    if (req.contractNumbers) {
+      if (req.contractNumbers.length === 0) return { rows: [], next: null }
+      q = q.in('contract_number', req.contractNumbers)
+    }
     const term = req.query?.trim() ?? ''
     if (term) q = q.or(exceptionSearchFilter(term))
     if (req.cursor) {
