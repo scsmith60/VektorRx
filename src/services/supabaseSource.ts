@@ -69,16 +69,46 @@ function prefixEnd(prefix: string): string {
   return `${prefix}:`
 }
 
-/** Digit searches match a contract prefix. Range bounds use the contract index; LIKE does not. */
-function contractPrefixFilter(term: string): string | null {
+/**
+ * Digit searches match a contract or customer-account prefix.
+ * Range bounds can use a btree; a leading-wildcard LIKE cannot.
+ * Customer accounts are stored without leading zeros (1xxxxxxx) and sometimes still padded.
+ */
+function digitPrefixFilter(term: string): string | null {
   const digits = term.replace(/\s+/g, '')
   if (!/^\d{4,12}$/.test(digits)) return null
   const prefixes = digits.startsWith('0')
     ? [digits]
     : [...new Set([digits, digits.padStart(10, '0')])]
-  return prefixes
-    .map((prefix) => `and(contract_number.gte.${prefix},contract_number.lt.${prefixEnd(prefix)})`)
+  const columns = ['contract_number', 'customer_account']
+  return columns
+    .flatMap((column) =>
+      prefixes.map((prefix) => `and(${column}.gte.${prefix},${column}.lt.${prefixEnd(prefix)})`),
+    )
     .join(',')
+}
+
+const EXCEPTION_TEXT_COLUMNS = [
+  'contract_number',
+  'ndc',
+  'manufacturer',
+  'customer_name',
+  'customer_account',
+  'dea_number',
+  'hin',
+  'id_340b',
+  'batch_id',
+  'reason_code',
+  'item_description',
+]
+
+/** PostgREST `or` filter for the exception workbench search box. */
+function exceptionSearchFilter(term: string): string {
+  const prefix = digitPrefixFilter(term)
+  if (prefix) return prefix
+  const pattern = `%${term.replace(/[%_\\]/g, '\\$&')}%`
+  const quoted = `"${pattern.replace(/"/g, '\\"')}"`
+  return EXCEPTION_TEXT_COLUMNS.map((column) => `${column}.ilike.${quoted}`).join(',')
 }
 
 /** PostgREST caps responses (default 1000 rows) - page through with stable ordering. */
@@ -725,20 +755,7 @@ export const supabaseSource: DataSource = {
     }
     if (req.reasonCode) q = q.eq('reason_code', req.reasonCode)
     const term = req.query?.trim() ?? ''
-    if (term) {
-      const prefix = contractPrefixFilter(term)
-      if (prefix) {
-        q = q.or(prefix)
-      } else {
-        const pattern = `%${term.replace(/[%_\\]/g, '\\$&')}%`
-        const quoted = `"${pattern.replace(/"/g, '\\"')}"`
-        q = q.or(
-          ['contract_number', 'ndc', 'manufacturer', 'customer_name', 'dea_number', 'hin', 'id_340b', 'batch_id', 'reason_code', 'item_description']
-            .map((column) => `${column}.ilike.${quoted}`)
-            .join(','),
-        )
-      }
-    }
+    if (term) q = q.or(exceptionSearchFilter(term))
     if (req.cursor) {
       const at = `"${req.cursor.receivedAt}"`
       const id = `"${req.cursor.id.replace(/"/g, '')}"`
@@ -765,29 +782,7 @@ export const supabaseSource: DataSource = {
       .gte('received_at', since.toISOString())
       .order('received_at', { ascending: false })
       .limit(500)
-    const prefix = contractPrefixFilter(term)
-    if (prefix) {
-      q = q.or(prefix)
-    } else {
-      const pattern = `%${term.replace(/[%_\\]/g, '\\$&')}%`
-      const quoted = `"${pattern.replace(/"/g, '\\"')}"`
-      q = q.or(
-        [
-          'contract_number',
-          'ndc',
-          'manufacturer',
-          'customer_name',
-          'dea_number',
-          'hin',
-          'id_340b',
-          'batch_id',
-          'reason_code',
-          'item_description',
-        ]
-          .map((column) => `${column}.ilike.${quoted}`)
-          .join(','),
-      )
-    }
+    q = q.or(exceptionSearchFilter(term))
     const { data, error } = await q
     fail(error)
     return ((data ?? []) as Row[]).map(mapException)

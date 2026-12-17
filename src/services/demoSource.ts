@@ -249,7 +249,7 @@ export const demoSource: DataSource = {
       .filter((line) => new Date(line.receivedAt).getTime() >= sinceMs)
       .filter((line) => (req.view === 'QUIETED' ? line.isQuieted : line.category === req.view && (req.showQuieted || !line.isQuieted)))
       .filter((line) => !req.reasonCode || line.reasonCode === req.reasonCode)
-      .filter((line) => !term || [line.contractNumber, line.ndc, line.manufacturer, line.customerName, line.deaNumber, line.hin, line.id340b, line.batchId, line.reasonCode, line.itemDescription].filter(Boolean).join(' ').toLowerCase().includes(term))
+      .filter((line) => !term || [line.contractNumber, line.ndc, line.manufacturer, line.customerName, line.customerAccount, line.deaNumber, line.hin, line.id340b, line.batchId, line.reasonCode, line.itemDescription].filter(Boolean).join(' ').toLowerCase().includes(term))
       .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt) || b.id.localeCompare(a.id))
     if (req.cursor) {
       rows = rows.filter((line) => line.receivedAt < req.cursor!.receivedAt || (line.receivedAt === req.cursor!.receivedAt && line.id < req.cursor!.id))
@@ -268,7 +268,7 @@ export const demoSource: DataSource = {
     return lines
       .filter((line) => new Date(line.receivedAt).getTime() >= sinceMs)
       .filter((line) =>
-        [line.contractNumber, line.ndc, line.manufacturer, line.customerName, line.deaNumber, line.hin, line.id340b, line.batchId, line.reasonCode, line.itemDescription]
+        [line.contractNumber, line.ndc, line.manufacturer, line.customerName, line.customerAccount, line.deaNumber, line.hin, line.id340b, line.batchId, line.reasonCode, line.itemDescription]
           .filter(Boolean)
           .join(' ')
           .toLowerCase()

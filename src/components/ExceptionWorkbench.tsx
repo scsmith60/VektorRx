@@ -502,7 +502,7 @@ export function ExceptionWorkbench(p: Props) {
           <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             className="input !pl-8 !pr-7"
-            placeholder="Search exceptions — contract, NDC, manufacturer…"
+            placeholder="Search contract, customer #, NDC, manufacturer…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === 'Escape' && (setQuery(''), e.currentTarget.blur())}
