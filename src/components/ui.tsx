@@ -43,6 +43,8 @@ export function Modal({
   wide?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null
     const root = ref.current
@@ -50,7 +52,7 @@ export function Modal({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation()
-        onClose()
+        onCloseRef.current()
       }
     }
     window.addEventListener('keydown', onKey, true)
@@ -58,7 +60,7 @@ export function Modal({
       window.removeEventListener('keydown', onKey, true)
       prev?.focus?.()
     }
-  }, [onClose])
+  }, [])
   return createPortal(
     <div className="anim-fade-in fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/55 p-4 backdrop-blur-xl" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className={cx('anim-rise w-full rounded-xl border border-white/15 bg-obsidian-900/75 shadow-2xl shadow-black/60 backdrop-blur-2xl', wide ? 'max-w-3xl' : 'max-w-lg')}>
