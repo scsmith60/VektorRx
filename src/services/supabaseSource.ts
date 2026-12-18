@@ -449,7 +449,11 @@ export const supabaseSource: DataSource = {
       fetchAll((a, b) => sb.from('edi_sap_comparison').select('*').gte('edi_received_at', sinceIso).order('id').range(a, b)),
       fetchAll((a, b) => sb.from('quiet_rules').select('*').order('created_at').range(a, b)),
       loadSync(),
-      sb.from('contract_expiry_summary').select('kind,bucket,contracts,lines,updated_at'),
+      sb.rpc('vektorrx_expiry_summary').then((r) =>
+        r.error && /vektorrx_expiry_summary|does not exist|schema cache/i.test(r.error.message)
+          ? sb.from('contract_expiry_summary').select('kind,bucket,contracts,lines,updated_at')
+          : r,
+      ),
     ])
     // recentRes uses the existing received_at index; priorityRes/countsRes degrade gracefully before migration 0011.
     fail(recentRes.error)
