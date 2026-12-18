@@ -16,14 +16,14 @@ const TONE: Record<ExpiryBucket, { box: string; num: string; label: string }> = 
 }
 
 const BAND_LABEL: Record<ExpiryBucket, string> = {
-  [-30]: 'Expired (1–30d)',
+  [-30]: 'Expired (-1 to -30 days)',
   30: '0–30 days',
   60: '31–60 days',
   90: '61–90 days',
 }
 
 const BAND_TITLE: Record<ExpiryBucket, string> = {
-  [-30]: 'Expired 1–30 days ago with no newer renewal band in SAP — click to review or quiet non-renewals',
+  [-30]: 'Expired -1 to -30 days ago with no newer renewal band in SAP — click to review or quiet non-renewals',
   30: 'Expiring in the next 0–30 days — click to see which contracts / lines',
   60: 'Expiring in 31–60 days — this many MORE beyond the 0–30 band. Click to see which',
   90: 'Expiring in 61–90 days — this many MORE beyond the earlier bands. Click to see which',
@@ -383,7 +383,7 @@ export function ExpiringTile({ expiry }: { expiry?: ExpirySummary }) {
         </p>
       )}
       <p className="text-[10.5px] leading-relaxed text-slate-500">
-        Counted in SAP / Vistex (all chargeback agreements, not only flagged lines). Expired (1–30d) shows items that ended in the last 30 days with no newer renewal band loaded; quiet a contract inside the modal if it is not renewing. Click any box to see details.
+        Counted in SAP / Vistex (all chargeback agreements, not only flagged lines). Expired (-1 to -30 days) shows items that ended in the last 30 days with no newer renewal band loaded; quiet a contract inside the modal if it is not renewing. Click any box to see details.
       </p>
       {drill && <DrillModal kind={drill.kind} bucket={drill.bucket} onClose={() => setDrill(null)} />}
     </section>
