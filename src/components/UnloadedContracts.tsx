@@ -87,8 +87,8 @@ const REASON_META: Record<
   },
   IGNORE: {
     title: 'Ignore contract',
-    question: 'Why are we not loading this contract?',
-    placeholder: "e.g. We don't participate with this GPO, or products are not carried…",
+    question: 'Note (optional)',
+    placeholder: 'e.g. GPO confirmed they are not renewing this contract…',
     presets: IGNORE_PRESETS,
     submitLabel: 'Ignore contract',
     note: 'New 845 lines on this contract stay quiet while it is ignored. The type above decides what brings it back. Reactivate always works, and if SAP loads the contract it clears automatically.',
@@ -282,9 +282,12 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
 
   const submitReason = (e: FormEvent) => {
     e.preventDefault()
-    if (!reasonTarget || !reason.trim()) return
-    if (reasonTarget.action === 'IGNORE' && !ignoreType) return
-    const trimmed = reason.trim()
+    if (!reasonTarget) return
+    const isIgnore = reasonTarget.action === 'IGNORE'
+    if (isIgnore && !ignoreType) return
+    // Ignore: the type is the reason. An optional note is added to it; with no note the type label is the reason.
+    const trimmed = isIgnore ? reason.trim() || IGNORE_TYPE_LABEL[ignoreType as IgnoreCategory] : reason.trim()
+    if (!trimmed) return
     for (const c of reasonTarget.contracts) {
       onStage(c.contractNumber, reasonTarget.action, trimmed, c.manufacturer, reasonTarget.action === 'IGNORE' && ignoreType ? ignoreType : undefined)
     }
@@ -578,7 +581,7 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
                 type="submit"
                 form="staging-reason-form"
                 className="btn btn-primary"
-                disabled={!reason.trim() || (reasonTarget.action === 'IGNORE' && !ignoreType)}
+                disabled={(reasonTarget.action !== 'IGNORE' && !reason.trim()) || (reasonTarget.action === 'IGNORE' && !ignoreType)}
               >
                 {reasonTarget.action === 'HOLD' ? <PauseCircle size={13} /> : reasonTarget.action === 'REQUEST_INFO' ? <HelpCircle size={13} /> : reasonTarget.action === 'REACTIVATE' ? <RotateCcw size={13} /> : <EyeOff size={13} />}
                 {reasonTarget.contracts.length > 1
@@ -649,6 +652,7 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
               </div>
             )}
 
+            {reasonTarget.action !== 'IGNORE' && (
             <div className="space-y-1.5">
               <span className="panel-title">Quick reasons</span>
               <div className="flex flex-wrap gap-1.5">
@@ -664,12 +668,13 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
                 ))}
               </div>
             </div>
+            )}
 
             <label className="block space-y-1">
               <span className="panel-title">{REASON_META[reasonTarget.action].question}</span>
               <textarea
                 className="input min-h-[76px] resize-y"
-                required
+                required={reasonTarget.action !== 'IGNORE'}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder={REASON_META[reasonTarget.action].placeholder}
