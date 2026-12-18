@@ -16,6 +16,7 @@ import type {
   Edi845ExceptionLine,
   EdiLookupParams,
   EdiLookupResult,
+  ExpiryBucket,
   ExpiryKind,
   ManagedUser,
   QueryRequest,
@@ -23,6 +24,7 @@ import type {
   QuietDraft,
   QuietRule,
   QuietRuleDraft,
+  IgnoreCategory,
   StagingAction,
   SyncSchedule,
   SyncStatus,
@@ -109,8 +111,14 @@ export const setQuietRuleEnabled = (id: string, enabled: boolean) => activeSourc
 export const deleteQuietRule = (id: string) => activeSource.deleteRule(id)
 
 /** Stage / hold / request info / ignore / reactivate a contract that is in the 845 feed but not posted in SAP. */
-export const stageUnloadedContract = (contractNumber: string, action: StagingAction, actor: AppUser, reason?: string, manufacturer?: string) =>
-  activeSource.stage(contractNumber, action, actor, reason, manufacturer)
+export const stageUnloadedContract = (
+  contractNumber: string,
+  action: StagingAction,
+  actor: AppUser,
+  reason?: string,
+  manufacturer?: string,
+  ignoreCategory?: IgnoreCategory,
+) => activeSource.stage(contractNumber, action, actor, reason, manufacturer, ignoreCategory)
 
 /** Full who/when/why history for one contract (migration 0023). */
 export const listStagingAudit = (contractNumber: string, manufacturer?: string) => activeSource.listStagingAudit(contractNumber, manufacturer)
@@ -150,8 +158,13 @@ export function listWorkbenchExceptions(
 }
 export const runLiveEdiLookup = (params: EdiLookupParams, actor: AppUser): Promise<EdiLookupResult> =>
   activeSource.liveEdiLookup(params, actor)
-export const listExpiryDetails = (kind: ExpiryKind, bucket: 30 | 60 | 90) =>
+export const listExpiryDetails = (kind: ExpiryKind, bucket: ExpiryBucket) =>
   activeSource.listExpiryDetails(kind, bucket)
+export const listQuietedExpiryContracts = () => activeSource.listQuietedExpiryContracts()
+export const quietExpiryContract = (contractNumber: string, reason: string, actor: AppUser) =>
+  activeSource.quietExpiryContract(contractNumber, reason, actor)
+export const unquietExpiryContract = (contractNumber: string) =>
+  activeSource.unquietExpiryContract(contractNumber)
 export const listManagedUsers = (): Promise<ManagedUser[]> => activeSource.listUsers()
 export const updateUserAccess = (id: string, patch: { role?: AppRole; isActive?: boolean }) =>
   activeSource.updateUserAccess(id, patch)

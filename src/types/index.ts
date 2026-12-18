@@ -126,6 +126,12 @@ export type ContractSource = 'EDI_845' | 'EMAIL' | 'PORTAL' | 'MIRA'
 export type SapPostingStatus = 'MISSING' | 'UNPOSTED' | 'PARTIAL'
 export type StagingStatus = 'NOT_STAGED' | 'STAGED' | 'ON_HOLD' | 'INFO_REQUESTED' | 'IGNORED'
 export type StagingAction = 'STAGE_FOR_LOAD' | 'UNSTAGE' | 'HOLD' | 'REQUEST_INFO' | 'IGNORE' | 'REACTIVATE'
+/**
+ * Why a contract was ignored (migration 0052). It decides what can bring the contract back:
+ * GPO / OTHER: only SAP loading it or Reactivate. PRODUCT: also SAP carrying a product on it.
+ * CUSTOMER: also SAP having one of its customers.
+ */
+export type IgnoreCategory = 'GPO' | 'PRODUCT' | 'CUSTOMER' | 'OTHER'
 
 export interface UnloadedContractRecord {
   contractNumber: string
@@ -143,6 +149,8 @@ export interface UnloadedContractRecord {
   stagedBy?: string
   stagedAt?: string
   ignoreReason?: string
+  /** Why it was ignored (migration 0052). Null on ignores made before the type existed (treated as GPO). */
+  ignoreCategory?: IgnoreCategory | null
   /** Current reason for ON_HOLD / INFO_REQUESTED / IGNORED (migration 0023). */
   stagingReason?: string
   ignoredLineCount?: number
@@ -518,9 +526,11 @@ export interface SyncSchedule {
   updatedAt?: string
 }
 
-/** SAP chargeback agreements ending within the next N days (cumulative: 60 includes 30). */
+export type ExpiryBucket = -30 | 30 | 60 | 90
+
+/** SAP chargeback agreements ending in a band (-30 = expired 1–30d ago; 30/60/90 = upcoming). */
 export interface ExpiryWindow {
-  days: 30 | 60 | 90
+  days: ExpiryBucket
   contracts: number
   lines: number
 }
@@ -539,7 +549,7 @@ export type ExpiryKind = 'PRICING' | 'ROSTER' | 'CONTRACTS' | 'TRADE_ORG'
 
 export interface ExpiryDetailRow {
   kind: ExpiryKind
-  bucket: 30 | 60 | 90
+  bucket: ExpiryBucket
   contractNumber: string | null
   tradeOrg: string | null
   tradeOrgName: string | null
@@ -555,6 +565,13 @@ export interface ExpiryDetailRow {
   endDate: string | null
   /** Contract header end (ContractValidToDate). Filled on trade-org rows. */
   contractEndDate: string | null
+}
+
+export interface QuietedExpiryContract {
+  contractNumber: string
+  reason: string
+  quietedBy: string
+  quietedAt: string
 }
 
 export interface DashboardSnapshot {

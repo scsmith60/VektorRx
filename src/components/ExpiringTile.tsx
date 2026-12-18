@@ -1,25 +1,29 @@
-import { useEffect, useState } from 'react'
-import { CalendarClock, Download, Loader2, Search } from 'lucide-react'
-import type { ExpiryDetailRow, ExpiryKind, ExpirySummary, ExpiryWindow } from '../types'
+import { useEffect, useMemo, useState } from 'react'
+import { BellOff, CalendarClock, Download, Loader2, RotateCcw, Search } from 'lucide-react'
+import type { ExpiryBucket, ExpiryDetailRow, ExpiryKind, ExpirySummary, ExpiryWindow, QuietedExpiryContract } from '../types'
 import { fmtInt, downloadCsv } from '../lib/format'
 import { relativeTime } from '../lib/dates'
 import { Badge, Modal } from './ui'
 import { cx } from './uiUtils'
-import { listExpiryDetails } from '../services/vektorRxApi'
+import { listExpiryDetails, listQuietedExpiryContracts, quietExpiryContract, unquietExpiryContract } from '../services/vektorRxApi'
+import { useAuth } from '../auth/useAuth'
 
-const TONE: Record<ExpiryWindow['days'], { box: string; num: string; label: string }> = {
+const TONE: Record<ExpiryBucket, { box: string; num: string; label: string }> = {
+  [-30]: { box: 'border-red-500/60 bg-red-500/10', num: 'text-red-300', label: 'text-red-300' },
   30: { box: 'border-rose-500/40 bg-rose-500/5', num: 'text-rose-200', label: 'text-rose-300/80' },
   60: { box: 'border-amber-500/40 bg-amber-500/5', num: 'text-amber-200', label: 'text-amber-300/80' },
   90: { box: 'border-obsidian-600 bg-obsidian-850', num: 'text-slate-100', label: 'text-slate-500' },
 }
 
-const BAND_LABEL: Record<ExpiryWindow['days'], string> = {
+const BAND_LABEL: Record<ExpiryBucket, string> = {
+  [-30]: 'Expired (1–30d)',
   30: '0–30 days',
   60: '31–60 days',
   90: '61–90 days',
 }
 
-const BAND_TITLE: Record<ExpiryWindow['days'], string> = {
+const BAND_TITLE: Record<ExpiryBucket, string> = {
+  [-30]: 'Expired 1–30 days ago with no newer renewal band in SAP — click to review or quiet non-renewals',
   30: 'Expiring in the next 0–30 days — click to see which contracts / lines',
   60: 'Expiring in 31–60 days — this many MORE beyond the 0–30 band. Click to see which',
   90: 'Expiring in 61–90 days — this many MORE beyond the earlier bands. Click to see which',
@@ -55,7 +59,7 @@ function Group({
   windows: ExpiryWindow[]
   unit?: string
   showContracts?: boolean
-  onSelect: (kind: ExpiryKind, bucket: 30 | 60 | 90) => void
+  onSelect: (kind: ExpiryKind, bucket: ExpiryBucket) => void
 }) {
   return (
     <div className="space-y-1.5">
@@ -63,7 +67,7 @@ function Group({
         <span className="text-xs font-semibold text-slate-200">{title}</span>
         <span className="text-[10.5px] text-slate-500">{hint} · click a box to see which</span>
       </div>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {windows.map((w) => (
           <button
             key={w.days}
@@ -90,16 +94,22 @@ function Group({
   )
 }
 
-function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: 30 | 60 | 90; onClose: () => void }) {
+function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: ExpiryBucket; onClose: () => void }) {
+  const { user, permissions } = useAuth()
   const [rows, setRows] = useState<ExpiryDetailRow[] | null>(null)
+  const [quieted, setQuieted] = useState<Map<string, QuietedExpiryContract>>(new Map())
+  const [showQuieted, setShowQuieted] = useState(false)
+  const [busyContract, setBusyContract] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [q, setQ] = useState('')
 
   useEffect(() => {
     let cancelled = false
-    listExpiryDetails(kind, bucket)
-      .then((r) => {
-        if (!cancelled) setRows(r)
+    Promise.all([listExpiryDetails(kind, bucket), listQuietedExpiryContracts()])
+      .then(([r, qList]) => {
+        if (cancelled) return
+        setRows(r)
+        setQuieted(new Map(qList.map((item) => [item.contractNumber, item])))
       })
       .catch((e) => {
         if (!cancelled) setError(e instanceof Error ? e.message : 'Could not load expiry detail')
@@ -109,11 +119,50 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: 30 | 
     }
   }, [kind, bucket])
 
+  const quietedCount = useMemo(
+    () => (rows ?? []).filter((r) => r.contractNumber && quieted.has(r.contractNumber)).length,
+    [rows, quieted],
+  )
+
   const filtered = (rows ?? []).filter((r) => {
+    const isQuieted = Boolean(r.contractNumber && quieted.has(r.contractNumber))
+    if (isQuieted && !showQuieted) return false
     if (!q.trim()) return true
     const hay = `${r.contractNumber ?? ''} ${r.tradeOrg ?? ''} ${r.tradeOrgName ?? ''} ${r.customerAccount ?? ''} ${r.customerName ?? ''} ${r.ndc ?? ''} ${r.productNumber ?? ''} ${r.productDescription ?? ''} ${r.manufacturer ?? ''} ${r.gpoName ?? ''} ${r.agreementName ?? ''}`.toLowerCase()
     return hay.includes(q.trim().toLowerCase())
   })
+
+  const handleQuiet = async (contractNumber: string) => {
+    if (!user || busyContract) return
+    const reason = window.prompt(`Quiet contract ${contractNumber} (will not be renewed)? Reason:`, 'Not renewing')
+    if (reason === null) return
+    setBusyContract(contractNumber)
+    try {
+      const saved = await quietExpiryContract(contractNumber, reason, user)
+      setQuieted((prev) => new Map(prev).set(saved.contractNumber, saved))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not quiet contract')
+    } finally {
+      setBusyContract(null)
+    }
+  }
+
+  const handleUnquiet = async (contractNumber: string) => {
+    if (busyContract) return
+    setBusyContract(contractNumber)
+    try {
+      await unquietExpiryContract(contractNumber)
+      setQuieted((prev) => {
+        const next = new Map(prev)
+        next.delete(contractNumber)
+        return next
+      })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not restore contract')
+    } finally {
+      setBusyContract(null)
+    }
+  }
 
   // Price lines have no trade org / customer; roster has no trade org / NDC; trade orgs have no customer / NDC.
   // Hide those always-empty columns instead of showing dashes.
@@ -150,8 +199,17 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: 30 | 
           >
             <Download size={13} /> CSV ({fmtInt(filtered.length)})
           </button>
+          {quietedCount > 0 && (
+            <button
+              type="button"
+              className={cx('btn', showQuieted && 'border-vx-400/50 text-vx-300')}
+              onClick={() => setShowQuieted((v) => !v)}
+            >
+              <BellOff size={13} /> {showQuieted ? 'Hide' : 'Show'} quieted ({fmtInt(quietedCount)})
+            </button>
+          )}
           <span className="text-[11px] text-slate-500">
-            {rows == null ? 'Loading…' : `${fmtInt(rows.length)} item${rows.length === 1 ? '' : 's'} in this band`}
+            {rows == null ? 'Loading…' : `${fmtInt(filtered.length)} of ${fmtInt(rows.length)} item${rows.length === 1 ? '' : 's'} shown`}
           </span>
         </div>
 
@@ -194,14 +252,16 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: 30 | 
                   {showNdc && <th className="th">NDC / Product</th>}
                   <th className="th">{showTradeOrg ? 'Trade org ends' : 'Ends'}</th>
                   {showTradeOrg && <th className="th">Contract ends</th>}
-                  <th className="th">Days left</th>
+                  <th className="th">{bucket === -30 ? 'Expired' : 'Days left'}</th>
+                  {permissions.canQuiet && <th className="th text-right">Action</th>}
                 </tr>
               </thead>
               <tbody>
                 {filtered.slice(0, 500).map((r, i) => {
                   const left = daysLeft(r.endDate)
+                  const quietInfo = r.contractNumber ? quieted.get(r.contractNumber) : undefined
                   return (
-                    <tr key={i} className="hover:bg-obsidian-700/50">
+                    <tr key={i} className={cx('hover:bg-obsidian-700/50', quietInfo && 'opacity-60')}>
                       <td className="td font-mono text-slate-100">{r.contractNumber || '—'}</td>
                       <td className="td max-w-[220px]">
                         {r.agreementName ? <div className="truncate text-slate-200" title={r.agreementName}>{r.agreementName}</div> : <span className="text-slate-500">—</span>}
@@ -240,10 +300,39 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: 30 | 
                       <td className="td">
                         {left == null ? (
                           <span className="text-slate-500">—</span>
+                        ) : left < 0 ? (
+                          <Badge tone="rose">{Math.abs(left)}d ago</Badge>
                         ) : (
                           <Badge tone={left <= 30 ? 'rose' : left <= 60 ? 'amber' : 'slate'}>{left}d</Badge>
                         )}
                       </td>
+                      {permissions.canQuiet && (
+                        <td className="td text-right">
+                          {r.contractNumber ? (
+                            quietInfo ? (
+                              <button
+                                type="button"
+                                className="inline-flex items-center gap-1 rounded border border-obsidian-500 px-1.5 py-0.5 text-[10.5px] text-slate-300 hover:border-vx-400/50 hover:text-vx-300"
+                                disabled={busyContract === r.contractNumber}
+                                title={`Quieted by ${quietInfo.quietedBy}: ${quietInfo.reason}`}
+                                onClick={() => void handleUnquiet(r.contractNumber!)}
+                              >
+                                <RotateCcw size={11} /> Restore
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="inline-flex items-center gap-1 rounded border border-obsidian-600 px-1.5 py-0.5 text-[10.5px] text-slate-400 hover:border-amber-400/50 hover:text-amber-200"
+                                disabled={busyContract === r.contractNumber}
+                                title="Quiet this contract (not renewing)"
+                                onClick={() => void handleQuiet(r.contractNumber!)}
+                              >
+                                <BellOff size={11} /> Quiet
+                              </button>
+                            )
+                          ) : null}
+                        </td>
+                      )}
                     </tr>
                   )
                 })}
@@ -261,7 +350,7 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: 30 | 
 
 /** Overview tile: SAP / Vistex chargeback agreements about to expire (unique contracts, 7xxxxx trade orgs, price lines, roster lines). */
 export function ExpiringTile({ expiry }: { expiry?: ExpirySummary }) {
-  const [drill, setDrill] = useState<{ kind: ExpiryKind; bucket: 30 | 60 | 90 } | null>(null)
+  const [drill, setDrill] = useState<{ kind: ExpiryKind; bucket: ExpiryBucket } | null>(null)
   return (
     <section className="panel flex flex-col gap-3 p-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -294,7 +383,7 @@ export function ExpiringTile({ expiry }: { expiry?: ExpirySummary }) {
         </p>
       )}
       <p className="text-[10.5px] leading-relaxed text-slate-500">
-        Counted in SAP / Vistex (all chargeback agreements, not only flagged lines). Each box is its own band — 31–60 means this many *more* beyond the 0–30 band, 61–90 means this many more beyond that. Already-expired lines are not counted. Click any box to see what is expiring.
+        Counted in SAP / Vistex (all chargeback agreements, not only flagged lines). Expired (1–30d) shows items that ended in the last 30 days with no newer renewal band loaded; quiet a contract inside the modal if it is not renewing. Click any box to see details.
       </p>
       {drill && <DrillModal kind={drill.kind} bucket={drill.bucket} onClose={() => setDrill(null)} />}
     </section>

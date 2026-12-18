@@ -18,13 +18,16 @@ import type {
   EmailMovement,
   ExceptionCategory,
   ExceptionCode,
+  ExpiryBucket,
   ExpiryDetailRow,
   ExpiryKind,
   ManagedUser,
   QueryRequest,
   QueryResult,
+  QuietedExpiryContract,
   QuietRule,
   QuietRuleCondition,
+  IgnoreCategory,
   Severity,
   StagingAction,
   StagingAuditRecord,
@@ -218,6 +221,7 @@ const mapUnloaded = (r: Row): UnloadedContractRecord => ({
   stagedBy: os(r.staged_by),
   stagedAt: oiso(r.staged_at),
   ignoreReason: os(r.ignore_reason),
+  ignoreCategory: (['GPO', 'PRODUCT', 'CUSTOMER', 'OTHER'] as const).find((c) => c === r.ignore_category) ?? null,
   stagingReason: os(r.staging_reason),
   ignoredLineCount: on(r.ignored_line_count),
   suggestedAction: s(r.suggested_action),
@@ -563,7 +567,7 @@ export const supabaseSource: DataSource = {
     fail(error)
   },
 
-  async stage(contractNumber, action: StagingAction, _actor, reason?: string, manufacturer?: string) {
+  async stage(contractNumber, action: StagingAction, _actor, reason?: string, manufacturer?: string, ignoreCategory?: IgnoreCategory) {
     const status: StagingStatus =
       action === 'STAGE_FOR_LOAD'
         ? 'STAGED'
@@ -577,17 +581,21 @@ export const supabaseSource: DataSource = {
     const trimmed = reason?.trim() ?? ''
     // Reason is required for everything except Stage / Unstage (enforced again server-side by migration 0023).
     if (action !== 'STAGE_FOR_LOAD' && action !== 'UNSTAGE' && !trimmed) throw new Error('A reason is required for this action.')
+    if (action === 'IGNORE' && !ignoreCategory) throw new Error('Choose why this contract is being ignored.')
     const patch: Record<string, unknown> = { staging_status: status }
     if (action === 'IGNORE') {
       patch.ignore_reason = trimmed
       patch.staging_reason = trimmed
+      patch.ignore_category = ignoreCategory
     } else if (action === 'HOLD' || action === 'REQUEST_INFO' || action === 'REACTIVATE') {
       // REACTIVATE: the trigger captures staging_reason into the audit row, then clears it from the contract row.
       patch.staging_reason = trimmed
       patch.ignore_reason = null
+      patch.ignore_category = null
     } else {
       patch.staging_reason = null
       patch.ignore_reason = null
+      patch.ignore_category = null
     }
     let q = requireSupabase().from('unloaded_contracts').update(patch).eq('contract_number', contractNumber)
     // Same contract number under another manufacturer is a different row (migration 0024) — never update both.
@@ -595,6 +603,9 @@ export const supabaseSource: DataSource = {
     const { error } = await q
     if (error && /staging_reason|unloaded_contract_audit/i.test(error.message)) {
       throw new Error('Staging audit trail needs migration 0023_contract_staging_audit.sql. Run it in the Supabase SQL Editor.')
+    }
+    if (error && /ignore_category/i.test(error.message)) {
+      throw new Error('Ignore types need migration 0052_ignore_type_reopen_rules.sql. Run it in the Supabase SQL Editor.')
     }
     if (error && /ignore_reason|IGNORED/i.test(error.message)) {
       throw new Error('Ignoring contracts needs migration 0016_contract_ignore.sql. Run it in the Supabase SQL Editor.')
@@ -612,6 +623,21 @@ export const supabaseSource: DataSource = {
         })
         if (rpcError) {
           if (/quiet_ignored_contract_exceptions|could not find|does not exist/i.test(rpcError.message)) break
+          fail(rpcError)
+        }
+        if (Number(data ?? 0) < 1000) break
+      }
+    }
+    // Reactivate releases the lines the ignore quieted (migration 0051); other quiets stay.
+    if (action === 'REACTIVATE') {
+      const sb = requireSupabase()
+      for (let i = 0; i < 200; i += 1) {
+        const { data, error: rpcError } = await sb.rpc('unquiet_reactivated_contract_exceptions', {
+          p_contract: contractNumber,
+          p_manufacturer: manufacturer ?? null,
+        })
+        if (rpcError) {
+          if (/unquiet_reactivated_contract_exceptions|could not find|does not exist/i.test(rpcError.message)) break
           fail(rpcError)
         }
         if (Number(data ?? 0) < 1000) break
@@ -882,7 +908,7 @@ export const supabaseSource: DataSource = {
     )
   },
 
-  async listExpiryDetails(kind: ExpiryKind, bucket: 30 | 60 | 90): Promise<ExpiryDetailRow[]> {
+  async listExpiryDetails(kind: ExpiryKind, bucket: ExpiryBucket): Promise<ExpiryDetailRow[]> {
     // Supabase caps a single response at 1,000 rows, so page through until the band is fully loaded.
     const PAGE = 1000
     const MAX_ROWS = 20000
@@ -928,6 +954,58 @@ export const supabaseSource: DataSource = {
       endDate: r.end_date ? s(r.end_date) : null,
       contractEndDate: r.contract_end_date ? s(r.contract_end_date) : null,
     }))
+  },
+
+  async listQuietedExpiryContracts(): Promise<QuietedExpiryContract[]> {
+    const { data, error } = await requireSupabase()
+      .from('contract_expiry_quieted')
+      .select('contract_number,reason,quieted_by,quieted_at')
+      .order('quieted_at', { ascending: false })
+    if (error) {
+      if (/contract_expiry_quieted|does not exist|schema cache/i.test(error.message)) return []
+      fail(error)
+      return []
+    }
+    return ((data ?? []) as Row[]).map((r) => ({
+      contractNumber: s(r.contract_number),
+      reason: s(r.reason),
+      quietedBy: s(r.quieted_by),
+      quietedAt: iso(r.quieted_at),
+    }))
+  },
+
+  async quietExpiryContract(contractNumber: string, reason: string, actor): Promise<QuietedExpiryContract> {
+    const trimmed = contractNumber.trim()
+    const cleanReason = reason.trim() || 'Not renewing'
+    const { data, error } = await requireSupabase()
+      .from('contract_expiry_quieted')
+      .upsert(
+        {
+          contract_number: trimmed,
+          reason: cleanReason,
+          quieted_by: actor.email || actor.fullName,
+          quieted_at: new Date().toISOString(),
+        },
+        { onConflict: 'contract_number' },
+      )
+      .select('contract_number,reason,quieted_by,quieted_at')
+      .single()
+    fail(error)
+    const r = data as Row
+    return {
+      contractNumber: s(r.contract_number),
+      reason: s(r.reason),
+      quietedBy: s(r.quieted_by),
+      quietedAt: iso(r.quieted_at),
+    }
+  },
+
+  async unquietExpiryContract(contractNumber: string): Promise<void> {
+    const { error } = await requireSupabase()
+      .from('contract_expiry_quieted')
+      .delete()
+      .eq('contract_number', contractNumber.trim())
+    fail(error)
   },
 
   async listUsers(): Promise<ManagedUser[]> {

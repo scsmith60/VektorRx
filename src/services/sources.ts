@@ -10,6 +10,7 @@ import type {
   EdiVsSapComparisonRow,
   EmailItem,
   EmailMovement,
+  ExpiryBucket,
   ExpiryDetailRow,
   ExpiryKind,
   ExpirySummary,
@@ -18,8 +19,10 @@ import type {
   QueryRequest,
   QueryResult,
   QuietDraft,
+  QuietedExpiryContract,
   QuietRule,
   QuietRuleDraft,
+  IgnoreCategory,
   StagingAction,
   StagingAuditRecord,
   SyncSchedule,
@@ -75,7 +78,7 @@ export interface DataSource {
   setRuleEnabled(id: string, enabled: boolean): Promise<void>
   deleteRule(id: string): Promise<void>
   /** Keyed by manufacturer + contract number (migration 0024): same number, different manufacturer = different row. */
-  stage(contractNumber: string, action: StagingAction, actor: AppUser, reason?: string, manufacturer?: string): Promise<void>
+  stage(contractNumber: string, action: StagingAction, actor: AppUser, reason?: string, manufacturer?: string, ignoreCategory?: IgnoreCategory): Promise<void>
   /** Full who/when/why history for one contract's staging changes (migration 0023). */
   listStagingAudit(contractNumber: string, manufacturer?: string): Promise<StagingAuditRecord[]>
   sync(actor: AppUser): Promise<SyncStatus>
@@ -91,7 +94,11 @@ export interface DataSource {
   /** Live search across ALL EDI 845 lines (including clean/loaded) via the VPN agent (migration 0017). */
   liveEdiLookup(params: EdiLookupParams, actor: AppUser): Promise<EdiLookupResult>
   /** Detail rows behind an Expiring tile box (migration 0019). */
-  listExpiryDetails(kind: ExpiryKind, bucket: 30 | 60 | 90): Promise<ExpiryDetailRow[]>
+  listExpiryDetails(kind: ExpiryKind, bucket: ExpiryBucket): Promise<ExpiryDetailRow[]>
+  /** Contracts quieted from the Expiring / Expired drill-down (not renewing). */
+  listQuietedExpiryContracts(): Promise<QuietedExpiryContract[]>
+  quietExpiryContract(contractNumber: string, reason: string, actor: AppUser): Promise<QuietedExpiryContract>
+  unquietExpiryContract(contractNumber: string): Promise<void>
   listUsers(): Promise<ManagedUser[]>
   updateUserAccess(id: string, patch: { role?: AppRole; isActive?: boolean }): Promise<void>
   /** Admin-only. In Supabase mode this runs server-side via the create-user Edge Function. */

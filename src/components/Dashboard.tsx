@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle } from 'lucide-react'
-import type { AppUser, QuietDraft, QuietRule, QuietRuleDraft, StagingAction, StagingStatus, Timeframe } from '../types'
+import type { AppUser, IgnoreCategory, QuietDraft, QuietRule, QuietRuleDraft, StagingAction, StagingStatus, Timeframe } from '../types'
 import type { Permissions } from '../auth/roles'
 import { useDashboard } from '../hooks/useDashboard'
 import { prefsStore, type MainTab, type UiPrefs } from '../services/storage'
@@ -194,7 +194,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
   )
 
   const handleStage = useCallback(
-    async (contractNumber: string, action: StagingAction, reason?: string, manufacturer?: string) => {
+    async (contractNumber: string, action: StagingAction, reason?: string, manufacturer?: string, ignoreCategory?: IgnoreCategory) => {
       const status: StagingStatus =
         action === 'STAGE_FOR_LOAD' ? 'STAGED' : action === 'HOLD' ? 'ON_HOLD' : action === 'REQUEST_INFO' ? 'INFO_REQUESTED' : action === 'IGNORE' ? 'IGNORED' : 'NOT_STAGED'
       const trimmed = reason?.trim() ?? ''
@@ -212,6 +212,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
                 stagedBy: user.email || user.fullName,
                 stagedAt: at,
                 ignoreReason: action === 'IGNORE' ? trimmed : undefined,
+                ignoreCategory: action === 'IGNORE' ? ignoreCategory ?? null : undefined,
                 stagingReason: action === 'STAGE_FOR_LOAD' || status === 'NOT_STAGED' ? undefined : trimmed,
                 ignoredLineCount: action === 'IGNORE' ? c.lineCount : undefined,
               }
@@ -250,11 +251,11 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
           // One automatic retry: a lone staging UPDATE is milliseconds, so a timeout here
           // means transient contention (e.g. a concurrent dashboard reload) — retry usually wins.
           try {
-            await stageUnloadedContract(contractNumber, action, user, reason, manufacturer)
+            await stageUnloadedContract(contractNumber, action, user, reason, manufacturer, ignoreCategory)
           } catch (first) {
             if (!/timeout|timed out/i.test(first instanceof Error ? first.message : String(first))) throw first
             await new Promise((r) => window.setTimeout(r, 1000))
-            await stageUnloadedContract(contractNumber, action, user, reason, manufacturer)
+            await stageUnloadedContract(contractNumber, action, user, reason, manufacturer, ignoreCategory)
           }
         } catch (e) {
           // Roll the optimistic edit back so the row shows the server truth again.
@@ -378,7 +379,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
                 <KpiStrip snapshot={snapshot} activeCounts={activeCounts} onNavigate={(t) => updatePrefs({ tab: t })} onOpenEmails={() => setEmailsOpen(true)} />
                 <ExpiringTile expiry={snapshot.expiry} />
                 <HighlightsPanel weekly={snapshot.weekly} ytd={snapshot.ytd} compact />
-                <UnloadedContracts contracts={snapshot.unloadedContracts} canStage={permissions.canStage} onStage={(c, a, r, m) => void handleStage(c, a, r, m)} />
+                <UnloadedContracts contracts={snapshot.unloadedContracts} canStage={permissions.canStage} onStage={(c, a, r, m, t) => void handleStage(c, a, r, m, t)} />
               </>
             )}
             {tab === 'exceptions' && (
@@ -400,7 +401,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
                 />
               </>
             )}
-            {tab === 'contracts' && <UnloadedContracts contracts={snapshot.unloadedContracts} canStage={permissions.canStage} onStage={(c, a, r, m) => void handleStage(c, a, r, m)} />}
+            {tab === 'contracts' && <UnloadedContracts contracts={snapshot.unloadedContracts} canStage={permissions.canStage} onStage={(c, a, r, m, t) => void handleStage(c, a, r, m, t)} />}
             {tab === 'highlights' && <HighlightsPanel weekly={snapshot.weekly} ytd={snapshot.ytd} />}
             {tab === 'query' && permissions.canQuery && <QueryCenter mode={snapshot.mode} actor={user} />}
             {tab === 'admin' && permissions.canAdmin && (

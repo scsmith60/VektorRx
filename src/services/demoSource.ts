@@ -9,13 +9,16 @@ import type {
   Edi845ExceptionLine,
   EdiLookupParams,
   EdiLookupResult,
+  ExpiryBucket,
   ExpiryDetailRow,
   ExpiryKind,
   ManagedUser,
   QueryFilter,
   QueryRequest,
   QueryResult,
+  QuietedExpiryContract,
   QuietRule,
+  IgnoreCategory,
   StagingAction,
   StagingStatus,
   SyncSchedule,
@@ -85,7 +88,7 @@ export const demoSource: DataSource = {
       unloadedContracts: ds.unloadedContracts.map((c) => {
         const s = staging[demoStagingKey(c.manufacturer, c.contractNumber)]
         return s
-          ? { ...c, stagingStatus: s.status, stagedBy: s.by, stagedAt: s.at, ignoreReason: s.ignoreReason, stagingReason: s.stagingReason, ignoredLineCount: s.ignoredLineCount }
+          ? { ...c, stagingStatus: s.status, stagedBy: s.by, stagedAt: s.at, ignoreReason: s.ignoreReason, ignoreCategory: s.ignoreCategory, stagingReason: s.stagingReason, ignoredLineCount: s.ignoredLineCount }
           : c
       }),
       comparison: ds.comparison,
@@ -93,21 +96,25 @@ export const demoSource: DataSource = {
       sync: syncStatus(),
       expiry: {
         contracts: [
+          { days: -30, contracts: 3, lines: 3 },
           { days: 30, contracts: 4, lines: 4 },
           { days: 60, contracts: 7, lines: 7 },
           { days: 90, contracts: 8, lines: 8 },
         ],
         tradeOrgs: [
+          { days: -30, contracts: 2, lines: 5 },
           { days: 30, contracts: 3, lines: 8 },
           { days: 60, contracts: 6, lines: 14 },
           { days: 90, contracts: 6, lines: 17 },
         ],
         pricing: [
+          { days: -30, contracts: 2, lines: 42 },
           { days: 30, contracts: 6, lines: 214 },
           { days: 60, contracts: 8, lines: 317 },
           { days: 90, contracts: 9, lines: 371 },
         ],
         roster: [
+          { days: -30, contracts: 2, lines: 185 },
           { days: 30, contracts: 5, lines: 1240 },
           { days: 60, contracts: 7, lines: 1865 },
           { days: 90, contracts: 9, lines: 2283 },
@@ -159,7 +166,7 @@ export const demoSource: DataSource = {
     demoStore.quietOverrides.set(o)
   },
 
-  async stage(contractNumber, action: StagingAction, actor, reason?: string, manufacturer?: string) {
+  async stage(contractNumber, action: StagingAction, actor, reason?: string, manufacturer?: string, ignoreCategory?: IgnoreCategory) {
     const status: StagingStatus =
       action === 'STAGE_FOR_LOAD'
         ? 'STAGED'
@@ -182,6 +189,7 @@ export const demoSource: DataSource = {
       by: actor.fullName,
       at,
       ignoreReason: action === 'IGNORE' ? trimmed : undefined,
+      ignoreCategory: action === 'IGNORE' ? ignoreCategory : undefined,
       stagingReason: action === 'STAGE_FOR_LOAD' ? undefined : status === 'NOT_STAGED' ? undefined : trimmed,
       ignoredLineCount: action === 'IGNORE' ? existing?.lineCount : undefined,
     }
@@ -404,11 +412,11 @@ export const demoSource: DataSource = {
     }
   },
 
-  async listExpiryDetails(kind: ExpiryKind, bucket: 30 | 60 | 90): Promise<ExpiryDetailRow[]> {
+  async listExpiryDetails(kind: ExpiryKind, bucket: ExpiryBucket): Promise<ExpiryDetailRow[]> {
     await sleep(150)
     const today = new Date()
     const base = new Date(today)
-    base.setDate(base.getDate() + (bucket === 30 ? 10 : bucket === 60 ? 45 : 75))
+    base.setDate(base.getDate() + (bucket === -30 ? -7 : bucket === 30 ? 10 : bucket === 60 ? 45 : 75))
     const endDate = base.toISOString().slice(0, 10)
     const make = (i: number, extra: Partial<ExpiryDetailRow>): ExpiryDetailRow => ({
       kind,
@@ -429,16 +437,39 @@ export const demoSource: DataSource = {
       ...extra,
     })
     const counts: Record<ExpiryKind, Record<number, number>> = {
-      CONTRACTS: { 30: 4, 60: 7, 90: 8 },
-      TRADE_ORG: { 30: 8, 60: 14, 90: 17 },
-      PRICING: { 30: 214, 60: 317, 90: 371 },
-      ROSTER: { 30: 1240, 60: 1865, 90: 2283 },
+      CONTRACTS: { [-30]: 3, 30: 4, 60: 7, 90: 8 },
+      TRADE_ORG: { [-30]: 5, 30: 8, 60: 14, 90: 17 },
+      PRICING: { [-30]: 42, 30: 214, 60: 317, 90: 371 },
+      ROSTER: { [-30]: 185, 30: 1240, 60: 1865, 90: 2283 },
     }
     const n = counts[kind][bucket] ?? 0
     const rows: ExpiryDetailRow[] = []
     const cap = Math.min(n, 250)
     for (let i = 1; i <= cap; i++) rows.push(make(i, {}))
     return rows
+  },
+
+  async listQuietedExpiryContracts(): Promise<QuietedExpiryContract[]> {
+    const raw = localStorage.getItem('vektorrx_demo_quieted_expiry')
+    return raw ? (JSON.parse(raw) as QuietedExpiryContract[]) : []
+  },
+
+  async quietExpiryContract(contractNumber: string, reason: string, actor): Promise<QuietedExpiryContract> {
+    const list = await this.listQuietedExpiryContracts()
+    const item: QuietedExpiryContract = {
+      contractNumber: contractNumber.trim(),
+      reason: reason.trim() || 'Not renewing',
+      quietedBy: actor.email || actor.fullName,
+      quietedAt: new Date().toISOString(),
+    }
+    const next = [item, ...list.filter((x) => x.contractNumber !== item.contractNumber)]
+    localStorage.setItem('vektorrx_demo_quieted_expiry', JSON.stringify(next))
+    return item
+  },
+
+  async unquietExpiryContract(contractNumber: string): Promise<void> {
+    const list = await this.listQuietedExpiryContracts()
+    localStorage.setItem('vektorrx_demo_quieted_expiry', JSON.stringify(list.filter((x) => x.contractNumber !== contractNumber.trim())))
   },
 
   async listUsers(): Promise<ManagedUser[]> {

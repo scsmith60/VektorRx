@@ -1,6 +1,6 @@
 import type { ExpirySummary, ExpiryWindow } from '../types'
 
-export const EXPIRY_DAYS = [30, 60, 90] as const
+export const EXPIRY_DAYS = [-30, 30, 60, 90] as const
 
 /**
  * contract_expiry_summary rows (kind, bucket, contracts, lines, updated_at) -> the tile's data.

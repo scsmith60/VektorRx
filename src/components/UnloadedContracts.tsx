@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Check, Clock, Download, Eye, EyeOff, HelpCircle, Loader2, PauseCircle, RotateCcw, Search, X } from 'lucide-react'
-import type { StagingAction, StagingAuditRecord, StagingStatus, UnloadedContractRecord } from '../types'
+import type { IgnoreCategory, StagingAction, StagingAuditRecord, StagingStatus, UnloadedContractRecord } from '../types'
 import { contractHaystack, downloadCsv, fmtInt, matchesQuery } from '../lib/format'
 import { formatDate, formatDateTime, relativeTime } from '../lib/dates'
 import { listStagingAudit } from '../services/vektorRxApi'
@@ -33,6 +33,37 @@ const IGNORE_PRESETS = [
   'Do not load per manufacturer',
 ] as const
 
+/** Why an ignore happens. The type decides what can bring the contract back (migration 0052). */
+const IGNORE_TYPES: { value: IgnoreCategory; label: string; hint: string }[] = [
+  {
+    value: 'GPO',
+    label: "We don't work with this GPO",
+    hint: 'Stays ignored until SAP loads the contract or someone clicks Reactivate.',
+  },
+  {
+    value: 'PRODUCT',
+    label: 'Products not carried',
+    hint: 'Stays ignored until SAP carries one of its products, SAP loads the contract, or someone clicks Reactivate.',
+  },
+  {
+    value: 'CUSTOMER',
+    label: 'Customer not ours',
+    hint: 'Stays ignored until SAP has one of its customers, SAP loads the contract, or someone clicks Reactivate.',
+  },
+  {
+    value: 'OTHER',
+    label: 'Other',
+    hint: 'Stays ignored until SAP loads the contract or someone clicks Reactivate.',
+  },
+]
+
+const IGNORE_TYPE_LABEL: Record<IgnoreCategory, string> = {
+  GPO: 'GPO',
+  PRODUCT: 'Products not carried',
+  CUSTOMER: 'Customer not ours',
+  OTHER: 'Other',
+}
+
 /** Every staging action except Stage requires a reason (migration 0023). Stage is audited with no reason. */
 type ReasonAction = Exclude<StagingAction, 'STAGE_FOR_LOAD' | 'UNSTAGE'>
 
@@ -60,7 +91,7 @@ const REASON_META: Record<
     placeholder: "e.g. We don't participate with this GPO, or products are not carried…",
     presets: IGNORE_PRESETS,
     submitLabel: 'Ignore contract',
-    note: 'This contract will stay hidden on future 845 syncs. If new 845 lines arrive later it will be flagged as changed in the Ignored tab so you can recheck or Reactivate it anytime. If it is ever loaded into SAP, it clears automatically.',
+    note: 'New 845 lines on this contract stay quiet while it is ignored. The type above decides what brings it back. Reactivate always works, and if SAP loads the contract it clears automatically.',
   },
   REACTIVATE: {
     title: 'Reactivate contract',
@@ -112,7 +143,7 @@ function sortValue(c: UnloadedContractRecord, key: SortKey): string | number {
 interface Props {
   contracts: UnloadedContractRecord[]
   canStage: boolean
-  onStage: (contractNumber: string, action: StagingAction, reason?: string, manufacturer?: string) => void
+  onStage: (contractNumber: string, action: StagingAction, reason?: string, manufacturer?: string, ignoreCategory?: IgnoreCategory) => void
 }
 
 function rowKey(c: UnloadedContractRecord): string {
@@ -125,6 +156,7 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [reasonTarget, setReasonTarget] = useState<{ contracts: UnloadedContractRecord[]; action: ReasonAction } | null>(null)
   const [reason, setReason] = useState('')
+  const [ignoreType, setIgnoreType] = useState<IgnoreCategory | ''>('')
   const [historyTarget, setHistoryTarget] = useState<UnloadedContractRecord | null>(null)
   const [history, setHistory] = useState<StagingAuditRecord[] | null>(null)
   const [historyError, setHistoryError] = useState<string | null>(null)
@@ -245,17 +277,20 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
     if (!contracts.length) return
     setReasonTarget({ contracts, action })
     setReason(contracts.length === 1 ? contracts[0].stagingReason ?? contracts[0].ignoreReason ?? '' : '')
+    setIgnoreType(action === 'IGNORE' && contracts.length === 1 && contracts[0].ignoreCategory ? contracts[0].ignoreCategory : '')
   }
 
   const submitReason = (e: FormEvent) => {
     e.preventDefault()
     if (!reasonTarget || !reason.trim()) return
+    if (reasonTarget.action === 'IGNORE' && !ignoreType) return
     const trimmed = reason.trim()
     for (const c of reasonTarget.contracts) {
-      onStage(c.contractNumber, reasonTarget.action, trimmed, c.manufacturer)
+      onStage(c.contractNumber, reasonTarget.action, trimmed, c.manufacturer, reasonTarget.action === 'IGNORE' && ignoreType ? ignoreType : undefined)
     }
     setReasonTarget(null)
     setReason('')
+    setIgnoreType('')
     setSelected(new Set())
   }
 
@@ -425,6 +460,11 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
                     </td>
                     <td className="td">
                       <Badge tone={STATUS_TONE[c.stagingStatus]}>{STATUS_LABEL[c.stagingStatus]}</Badge>
+                      {c.stagingStatus === 'IGNORED' && (
+                        <div className="mt-1 text-[10px] uppercase tracking-wide text-slate-500">
+                          {c.ignoreCategory ? IGNORE_TYPE_LABEL[c.ignoreCategory] : 'Type not set (GPO rule)'}
+                        </div>
+                      )}
                       {(c.stagingReason ?? c.ignoreReason) && c.stagingStatus !== 'NOT_STAGED' && (
                         <div className="mt-1 max-w-[220px] text-[11px] text-slate-300" title={c.stagingReason ?? c.ignoreReason}>
                           “{c.stagingReason ?? c.ignoreReason}”
@@ -534,7 +574,12 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
               <button type="button" className="btn" onClick={() => setReasonTarget(null)}>
                 Cancel
               </button>
-              <button type="submit" form="staging-reason-form" className="btn btn-primary" disabled={!reason.trim()}>
+              <button
+                type="submit"
+                form="staging-reason-form"
+                className="btn btn-primary"
+                disabled={!reason.trim() || (reasonTarget.action === 'IGNORE' && !ignoreType)}
+              >
                 {reasonTarget.action === 'HOLD' ? <PauseCircle size={13} /> : reasonTarget.action === 'REQUEST_INFO' ? <HelpCircle size={13} /> : reasonTarget.action === 'REACTIVATE' ? <RotateCcw size={13} /> : <EyeOff size={13} />}
                 {reasonTarget.contracts.length > 1
                   ? `${REASON_META[reasonTarget.action].submitLabel} (${reasonTarget.contracts.length})`
@@ -574,6 +619,35 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
                 </>
               )}
             </div>
+
+            {reasonTarget.action === 'IGNORE' && (
+              <div className="space-y-1.5">
+                <span className="panel-title">Ignore type</span>
+                <div className="grid gap-1.5">
+                  {IGNORE_TYPES.map((t) => (
+                    <label
+                      key={t.value}
+                      className={`flex cursor-pointer items-start gap-2 rounded-md border px-2.5 py-2 transition ${
+                        ignoreType === t.value ? 'border-vx-500/70 bg-obsidian-800' : 'border-obsidian-500 bg-obsidian-850 hover:border-vx-500/40'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="ignore-type"
+                        value={t.value}
+                        checked={ignoreType === t.value}
+                        onChange={() => setIgnoreType(t.value)}
+                        className="mt-0.5"
+                      />
+                      <span>
+                        <span className="block font-semibold text-slate-100">{t.label}</span>
+                        <span className="block text-[11px] text-slate-500">{t.hint}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <span className="panel-title">Quick reasons</span>
