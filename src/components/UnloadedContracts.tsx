@@ -51,6 +51,11 @@ const IGNORE_TYPES: { value: IgnoreCategory; label: string; hint: string }[] = [
     hint: 'Stays ignored until SAP has one of its customers, SAP loads the contract, or someone clicks Reactivate.',
   },
   {
+    value: 'MFG_RETRACTED',
+    label: 'MFG retraction (disregard this send)',
+    hint: 'Parks this send, but automatically reopens the contract into the queue if a new 845 or MIRA send arrives.',
+  },
+  {
     value: 'OTHER',
     label: 'Other',
     hint: 'Stays ignored until SAP loads the contract or someone clicks Reactivate.',
@@ -61,6 +66,7 @@ const IGNORE_TYPE_LABEL: Record<IgnoreCategory, string> = {
   GPO: 'GPO',
   PRODUCT: 'Products not carried',
   CUSTOMER: 'Customer not ours',
+  MFG_RETRACTED: 'MFG retraction',
   OTHER: 'Other',
 }
 

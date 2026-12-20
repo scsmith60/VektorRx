@@ -131,7 +131,7 @@ export type StagingAction = 'STAGE_FOR_LOAD' | 'UNSTAGE' | 'HOLD' | 'REQUEST_INF
  * GPO / OTHER: only SAP loading it or Reactivate. PRODUCT: also SAP carrying a product on it.
  * CUSTOMER: also SAP having one of its customers.
  */
-export type IgnoreCategory = 'GPO' | 'PRODUCT' | 'CUSTOMER' | 'OTHER'
+export type IgnoreCategory = 'GPO' | 'PRODUCT' | 'CUSTOMER' | 'MFG_RETRACTED' | 'OTHER'
 
 export interface UnloadedContractRecord {
   contractNumber: string

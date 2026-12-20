@@ -221,7 +221,7 @@ const mapUnloaded = (r: Row): UnloadedContractRecord => ({
   stagedBy: os(r.staged_by),
   stagedAt: oiso(r.staged_at),
   ignoreReason: os(r.ignore_reason),
-  ignoreCategory: (['GPO', 'PRODUCT', 'CUSTOMER', 'OTHER'] as const).find((c) => c === r.ignore_category) ?? null,
+  ignoreCategory: (['GPO', 'PRODUCT', 'CUSTOMER', 'MFG_RETRACTED', 'OTHER'] as const).find((c) => c === r.ignore_category) ?? null,
   stagingReason: os(r.staging_reason),
   ignoredLineCount: on(r.ignored_line_count),
   suggestedAction: s(r.suggested_action),
