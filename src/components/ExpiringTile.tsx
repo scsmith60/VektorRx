@@ -102,6 +102,8 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: Expir
   const [busyContract, setBusyContract] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [q, setQ] = useState('')
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [bulkBusy, setBulkBusy] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -131,6 +133,42 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: Expir
     const hay = `${r.contractNumber ?? ''} ${r.tradeOrg ?? ''} ${r.tradeOrgName ?? ''} ${r.customerAccount ?? ''} ${r.customerName ?? ''} ${r.ndc ?? ''} ${r.productNumber ?? ''} ${r.productDescription ?? ''} ${r.manufacturer ?? ''} ${r.gpoName ?? ''} ${r.agreementName ?? ''}`.toLowerCase()
     return hay.includes(q.trim().toLowerCase())
   })
+
+  // Multi-select: quieting is per contract, so a picked row picks its contract (every row for that contract).
+  const selectableContracts = [...new Set(filtered.map((r) => r.contractNumber).filter((c): c is string => Boolean(c) && !quieted.has(c as string)))]
+  const allPicked = selectableContracts.length > 0 && selectableContracts.every((c) => picked.has(c))
+  const togglePick = (c: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev)
+      if (next.has(c)) next.delete(c)
+      else next.add(c)
+      return next
+    })
+  const toggleAllPicked = () => setPicked(allPicked ? new Set() : new Set(selectableContracts))
+
+  const handleBulkQuiet = async () => {
+    if (!user || bulkBusy || picked.size === 0) return
+    const contracts = [...picked]
+    const reason = window.prompt(
+      `Quiet ${contracts.length} contract${contracts.length === 1 ? '' : 's'} (will not be renewed)? Reason:`,
+      'Not renewing',
+    )
+    if (reason === null) return
+    setBulkBusy(true)
+    setError(null)
+    const failed: string[] = []
+    for (const c of contracts) {
+      try {
+        const saved = await quietExpiryContract(c, reason, user)
+        setQuieted((prev) => new Map(prev).set(saved.contractNumber, saved))
+      } catch {
+        failed.push(c)
+      }
+    }
+    setPicked(new Set(failed))
+    if (failed.length) setError(`${failed.length} contract(s) could not be quieted: ${failed.join(', ')}`)
+    setBulkBusy(false)
+  }
 
   const handleQuiet = async (contractNumber: string) => {
     if (!user || busyContract) return
@@ -199,6 +237,16 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: Expir
           >
             <Download size={13} /> CSV ({fmtInt(filtered.length)})
           </button>
+          {permissions.canQuiet && picked.size > 0 && (
+            <>
+              <button type="button" className="btn border-amber-400/50 text-amber-200" disabled={bulkBusy} onClick={() => void handleBulkQuiet()}>
+                {bulkBusy ? <Loader2 size={13} className="animate-spin" /> : <BellOff size={13} />} Quiet selected ({fmtInt(picked.size)} contract{picked.size === 1 ? '' : 's'})
+              </button>
+              <button type="button" className="btn" disabled={bulkBusy} onClick={() => setPicked(new Set())}>
+                Clear selection
+              </button>
+            </>
+          )}
           {quietedCount > 0 && (
             <button
               type="button"
@@ -242,6 +290,18 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: Expir
             <table className="w-full border-collapse">
               <thead>
                 <tr>
+                  {permissions.canQuiet && (
+                    <th className="th w-8">
+                      <input
+                        type="checkbox"
+                        className="accent-amber-400"
+                        aria-label="Select all"
+                        disabled={selectableContracts.length === 0 || bulkBusy}
+                        checked={allPicked}
+                        onChange={toggleAllPicked}
+                      />
+                    </th>
+                  )}
                   <th className="th">Contract</th>
                   <th className="th">Agreement name</th>
                   <th className="th">Manufacturer</th>
@@ -262,6 +322,20 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: Expir
                   const quietInfo = r.contractNumber ? quieted.get(r.contractNumber) : undefined
                   return (
                     <tr key={i} className={cx('hover:bg-obsidian-700/50', quietInfo && 'opacity-60')}>
+                      {permissions.canQuiet && (
+                        <td className="td w-8">
+                          {r.contractNumber && !quietInfo ? (
+                            <input
+                              type="checkbox"
+                              className="accent-amber-400"
+                              aria-label={`Select contract ${r.contractNumber}`}
+                              disabled={bulkBusy}
+                              checked={picked.has(r.contractNumber)}
+                              onChange={() => togglePick(r.contractNumber!)}
+                            />
+                          ) : null}
+                        </td>
+                      )}
                       <td className="td font-mono text-slate-100">{r.contractNumber || '—'}</td>
                       <td className="td max-w-[220px]">
                         {r.agreementName ? <div className="truncate text-slate-200" title={r.agreementName}>{r.agreementName}</div> : <span className="text-slate-500">—</span>}
