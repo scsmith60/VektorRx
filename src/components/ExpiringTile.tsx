@@ -1,11 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
 import { BellOff, CalendarClock, Download, Loader2, RotateCcw, Search } from 'lucide-react'
-import type { ExpiryBucket, ExpiryDetailRow, ExpiryKind, ExpirySummary, ExpiryWindow, QuietedExpiryContract } from '../types'
+import type { ExpiryBucket, ExpiryDetailRow, ExpiryKind, ExpirySummary, ExpiryWindow, QuietedExpiryContract, QuietedExpiryRosterLine } from '../types'
 import { fmtInt, downloadCsv } from '../lib/format'
 import { relativeTime } from '../lib/dates'
 import { Badge, Modal } from './ui'
 import { cx } from './uiUtils'
-import { listExpiryDetails, listQuietedExpiryContracts, quietExpiryContract, unquietExpiryContract } from '../services/vektorRxApi'
+import {
+  listExpiryDetails,
+  listQuietedExpiryContracts,
+  listQuietedExpiryRosterLines,
+  quietExpiryContract,
+  quietExpiryRosterLine,
+  unquietExpiryContract,
+  unquietExpiryRosterLine,
+} from '../services/vektorRxApi'
 import { useAuth } from '../auth/useAuth'
 
 const TONE: Record<ExpiryBucket, { box: string; num: string; label: string }> = {
@@ -94,12 +102,16 @@ function Group({
   )
 }
 
+const rosterKey = (contractNumber: string, customerAccount: string) => `${contractNumber}\0${customerAccount}`
+
 function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: ExpiryBucket; onClose: () => void }) {
   const { user, permissions } = useAuth()
+  const isRoster = kind === 'ROSTER'
   const [rows, setRows] = useState<ExpiryDetailRow[] | null>(null)
   const [quieted, setQuieted] = useState<Map<string, QuietedExpiryContract>>(new Map())
+  const [quietedRoster, setQuietedRoster] = useState<Map<string, QuietedExpiryRosterLine>>(new Map())
   const [showQuieted, setShowQuieted] = useState(false)
-  const [busyContract, setBusyContract] = useState<string | null>(null)
+  const [busyKey, setBusyKey] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [q, setQ] = useState('')
   const [picked, setPicked] = useState<Set<string>>(new Set())
@@ -107,11 +119,12 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: Expir
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([listExpiryDetails(kind, bucket), listQuietedExpiryContracts()])
-      .then(([r, qList]) => {
+    Promise.all([listExpiryDetails(kind, bucket), listQuietedExpiryContracts(), isRoster ? listQuietedExpiryRosterLines() : Promise.resolve([])])
+      .then(([r, qList, qrList]) => {
         if (cancelled) return
         setRows(r)
         setQuieted(new Map(qList.map((item) => [item.contractNumber, item])))
+        setQuietedRoster(new Map(qrList.map((item) => [rosterKey(item.contractNumber, item.customerAccount), item])))
       })
       .catch((e) => {
         if (!cancelled) setError(e instanceof Error ? e.message : 'Could not load expiry detail')
@@ -119,86 +132,123 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: Expir
     return () => {
       cancelled = true
     }
-  }, [kind, bucket])
+  }, [kind, bucket, isRoster])
+
+  const rowPickKey = (r: ExpiryDetailRow): string | null => {
+    if (!r.contractNumber) return null
+    return isRoster ? rosterKey(r.contractNumber, r.customerAccount ?? '') : r.contractNumber
+  }
+
+  const rowQuietInfo = (r: ExpiryDetailRow): { reason: string; quietedBy: string; scope: 'contract' | 'roster' } | undefined => {
+    if (!r.contractNumber) return undefined
+    const cInfo = quieted.get(r.contractNumber)
+    if (cInfo) return { reason: cInfo.reason, quietedBy: cInfo.quietedBy, scope: 'contract' }
+    if (isRoster) {
+      const rInfo = quietedRoster.get(rosterKey(r.contractNumber, r.customerAccount ?? ''))
+      if (rInfo) return { reason: rInfo.reason, quietedBy: rInfo.quietedBy, scope: 'roster' }
+    }
+    return undefined
+  }
 
   const quietedCount = useMemo(
-    () => (rows ?? []).filter((r) => r.contractNumber && quieted.has(r.contractNumber)).length,
-    [rows, quieted],
+    () => (rows ?? []).filter((r) => Boolean(rowQuietInfo(r))).length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rows, quieted, quietedRoster, isRoster],
   )
 
   const filtered = (rows ?? []).filter((r) => {
-    const isQuieted = Boolean(r.contractNumber && quieted.has(r.contractNumber))
-    if (isQuieted && !showQuieted) return false
+    if (rowQuietInfo(r) && !showQuieted) return false
     if (!q.trim()) return true
     const hay = `${r.contractNumber ?? ''} ${r.tradeOrg ?? ''} ${r.tradeOrgName ?? ''} ${r.customerAccount ?? ''} ${r.customerName ?? ''} ${r.ndc ?? ''} ${r.productNumber ?? ''} ${r.productDescription ?? ''} ${r.manufacturer ?? ''} ${r.gpoName ?? ''} ${r.agreementName ?? ''}`.toLowerCase()
     return hay.includes(q.trim().toLowerCase())
   })
 
-  // Multi-select: quieting is per contract, so a picked row picks its contract (every row for that contract).
-  const selectableContracts = [...new Set(filtered.map((r) => r.contractNumber).filter((c): c is string => Boolean(c) && !quieted.has(c as string)))]
-  const allPicked = selectableContracts.length > 0 && selectableContracts.every((c) => picked.has(c))
-  const togglePick = (c: string) =>
+  // Multi-select: ROSTER quiets per (contract + customer) line; other tiles quiet per contract.
+  const selectableKeys = [...new Set(filtered.filter((r) => !rowQuietInfo(r)).map(rowPickKey).filter((k): k is string => Boolean(k)))]
+  const allPicked = selectableKeys.length > 0 && selectableKeys.every((k) => picked.has(k))
+  const togglePick = (k: string) =>
     setPicked((prev) => {
       const next = new Set(prev)
-      if (next.has(c)) next.delete(c)
-      else next.add(c)
+      if (next.has(k)) next.delete(k)
+      else next.add(k)
       return next
     })
-  const toggleAllPicked = () => setPicked(allPicked ? new Set() : new Set(selectableContracts))
+  const toggleAllPicked = () => setPicked(allPicked ? new Set() : new Set(selectableKeys))
 
   const handleBulkQuiet = async () => {
     if (!user || bulkBusy || picked.size === 0) return
-    const contracts = [...picked]
-    const reason = window.prompt(
-      `Quiet ${contracts.length} contract${contracts.length === 1 ? '' : 's'} (will not be renewed)? Reason:`,
-      'Not renewing',
-    )
+    const keys = [...picked]
+    const noun = isRoster ? `roster line${keys.length === 1 ? '' : 's'}` : `contract${keys.length === 1 ? '' : 's'}`
+    const reason = window.prompt(`Quiet ${keys.length} ${noun} (will not be renewed)? Reason:`, 'Not renewing')
     if (reason === null) return
     setBulkBusy(true)
     setError(null)
     const failed: string[] = []
-    for (const c of contracts) {
+    for (const k of keys) {
       try {
-        const saved = await quietExpiryContract(c, reason, user)
-        setQuieted((prev) => new Map(prev).set(saved.contractNumber, saved))
+        if (isRoster) {
+          const [cn, ca = ''] = k.split('\0')
+          const saved = await quietExpiryRosterLine(cn, ca, reason, user)
+          setQuietedRoster((prev) => new Map(prev).set(rosterKey(saved.contractNumber, saved.customerAccount), saved))
+        } else {
+          const saved = await quietExpiryContract(k, reason, user)
+          setQuieted((prev) => new Map(prev).set(saved.contractNumber, saved))
+        }
       } catch {
-        failed.push(c)
+        failed.push(k)
       }
     }
     setPicked(new Set(failed))
-    if (failed.length) setError(`${failed.length} contract(s) could not be quieted: ${failed.join(', ')}`)
+    if (failed.length) setError(`${failed.length} item(s) could not be quieted.`)
     setBulkBusy(false)
   }
 
-  const handleQuiet = async (contractNumber: string) => {
-    if (!user || busyContract) return
-    const reason = window.prompt(`Quiet contract ${contractNumber} (will not be renewed)? Reason:`, 'Not renewing')
+  const handleQuiet = async (r: ExpiryDetailRow) => {
+    const key = rowPickKey(r)
+    if (!user || !key || !r.contractNumber || busyKey) return
+    const label = isRoster ? `roster line ${r.contractNumber} / ${r.customerAccount || r.customerName || 'customer'}` : `contract ${r.contractNumber}`
+    const reason = window.prompt(`Quiet ${label} (will not be renewed)? Reason:`, 'Not renewing')
     if (reason === null) return
-    setBusyContract(contractNumber)
+    setBusyKey(key)
     try {
-      const saved = await quietExpiryContract(contractNumber, reason, user)
-      setQuieted((prev) => new Map(prev).set(saved.contractNumber, saved))
+      if (isRoster) {
+        const saved = await quietExpiryRosterLine(r.contractNumber, r.customerAccount ?? '', reason, user)
+        setQuietedRoster((prev) => new Map(prev).set(rosterKey(saved.contractNumber, saved.customerAccount), saved))
+      } else {
+        const saved = await quietExpiryContract(r.contractNumber, reason, user)
+        setQuieted((prev) => new Map(prev).set(saved.contractNumber, saved))
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not quiet contract')
+      setError(e instanceof Error ? e.message : 'Could not quiet item')
     } finally {
-      setBusyContract(null)
+      setBusyKey(null)
     }
   }
 
-  const handleUnquiet = async (contractNumber: string) => {
-    if (busyContract) return
-    setBusyContract(contractNumber)
+  const handleUnquiet = async (r: ExpiryDetailRow, scope: 'contract' | 'roster') => {
+    const key = rowPickKey(r)
+    if (!key || !r.contractNumber || busyKey) return
+    setBusyKey(key)
     try {
-      await unquietExpiryContract(contractNumber)
-      setQuieted((prev) => {
-        const next = new Map(prev)
-        next.delete(contractNumber)
-        return next
-      })
+      if (scope === 'roster') {
+        await unquietExpiryRosterLine(r.contractNumber, r.customerAccount ?? '')
+        setQuietedRoster((prev) => {
+          const next = new Map(prev)
+          next.delete(rosterKey(r.contractNumber!, r.customerAccount ?? ''))
+          return next
+        })
+      } else {
+        await unquietExpiryContract(r.contractNumber)
+        setQuieted((prev) => {
+          const next = new Map(prev)
+          next.delete(r.contractNumber!)
+          return next
+        })
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not restore contract')
+      setError(e instanceof Error ? e.message : 'Could not restore item')
     } finally {
-      setBusyContract(null)
+      setBusyKey(null)
     }
   }
 
@@ -240,7 +290,8 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: Expir
           {permissions.canQuiet && picked.size > 0 && (
             <>
               <button type="button" className="btn border-amber-400/50 text-amber-200" disabled={bulkBusy} onClick={() => void handleBulkQuiet()}>
-                {bulkBusy ? <Loader2 size={13} className="animate-spin" /> : <BellOff size={13} />} Quiet selected ({fmtInt(picked.size)} contract{picked.size === 1 ? '' : 's'})
+                {bulkBusy ? <Loader2 size={13} className="animate-spin" /> : <BellOff size={13} />} Quiet selected ({fmtInt(picked.size)}{' '}
+                {isRoster ? `roster line${picked.size === 1 ? '' : 's'}` : `contract${picked.size === 1 ? '' : 's'}`})
               </button>
               <button type="button" className="btn" disabled={bulkBusy} onClick={() => setPicked(new Set())}>
                 Clear selection
@@ -296,7 +347,7 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: Expir
                         type="checkbox"
                         className="accent-amber-400"
                         aria-label="Select all"
-                        disabled={selectableContracts.length === 0 || bulkBusy}
+                        disabled={selectableKeys.length === 0 || bulkBusy}
                         checked={allPicked}
                         onChange={toggleAllPicked}
                       />
@@ -319,19 +370,20 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: Expir
               <tbody>
                 {filtered.slice(0, 500).map((r, i) => {
                   const left = daysLeft(r.endDate)
-                  const quietInfo = r.contractNumber ? quieted.get(r.contractNumber) : undefined
+                  const quietInfo = rowQuietInfo(r)
+                  const key = rowPickKey(r)
                   return (
                     <tr key={i} className={cx('hover:bg-obsidian-700/50', quietInfo && 'opacity-60')}>
                       {permissions.canQuiet && (
                         <td className="td w-8">
-                          {r.contractNumber && !quietInfo ? (
+                          {key && !quietInfo ? (
                             <input
                               type="checkbox"
                               className="accent-amber-400"
-                              aria-label={`Select contract ${r.contractNumber}`}
+                              aria-label={`Select ${r.contractNumber}`}
                               disabled={bulkBusy}
-                              checked={picked.has(r.contractNumber)}
-                              onChange={() => togglePick(r.contractNumber!)}
+                              checked={picked.has(key)}
+                              onChange={() => togglePick(key)}
                             />
                           ) : null}
                         </td>
@@ -382,14 +434,14 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: Expir
                       </td>
                       {permissions.canQuiet && (
                         <td className="td text-right">
-                          {r.contractNumber ? (
+                          {key ? (
                             quietInfo ? (
                               <button
                                 type="button"
                                 className="inline-flex items-center gap-1 rounded border border-obsidian-500 px-1.5 py-0.5 text-[10.5px] text-slate-300 hover:border-vx-400/50 hover:text-vx-300"
-                                disabled={busyContract === r.contractNumber}
+                                disabled={busyKey === key}
                                 title={`Quieted by ${quietInfo.quietedBy}: ${quietInfo.reason}`}
-                                onClick={() => void handleUnquiet(r.contractNumber!)}
+                                onClick={() => void handleUnquiet(r, quietInfo.scope)}
                               >
                                 <RotateCcw size={11} /> Restore
                               </button>
@@ -397,9 +449,9 @@ function DrillModal({ kind, bucket, onClose }: { kind: ExpiryKind; bucket: Expir
                               <button
                                 type="button"
                                 className="inline-flex items-center gap-1 rounded border border-obsidian-600 px-1.5 py-0.5 text-[10.5px] text-slate-400 hover:border-amber-400/50 hover:text-amber-200"
-                                disabled={busyContract === r.contractNumber}
-                                title="Quiet this contract (not renewing)"
-                                onClick={() => void handleQuiet(r.contractNumber!)}
+                                disabled={busyKey === key}
+                                title={isRoster ? 'Quiet this roster line (not renewing)' : 'Quiet this contract (not renewing)'}
+                                onClick={() => void handleQuiet(r)}
                               >
                                 <BellOff size={11} /> Quiet
                               </button>

@@ -17,6 +17,7 @@ import type {
   QueryRequest,
   QueryResult,
   QuietedExpiryContract,
+  QuietedExpiryRosterLine,
   QuietRule,
   IgnoreCategory,
   StagingAction,
@@ -470,6 +471,33 @@ export const demoSource: DataSource = {
   async unquietExpiryContract(contractNumber: string): Promise<void> {
     const list = await this.listQuietedExpiryContracts()
     localStorage.setItem('vektorrx_demo_quieted_expiry', JSON.stringify(list.filter((x) => x.contractNumber !== contractNumber.trim())))
+  },
+
+  async listQuietedExpiryRosterLines(): Promise<QuietedExpiryRosterLine[]> {
+    const raw = localStorage.getItem('vektorrx_demo_quieted_expiry_roster')
+    return raw ? (JSON.parse(raw) as QuietedExpiryRosterLine[]) : []
+  },
+
+  async quietExpiryRosterLine(contractNumber: string, customerAccount: string, reason: string, actor): Promise<QuietedExpiryRosterLine> {
+    const list = await this.listQuietedExpiryRosterLines()
+    const item: QuietedExpiryRosterLine = {
+      contractNumber: contractNumber.trim(),
+      customerAccount: customerAccount.trim(),
+      reason: reason.trim() || 'Not renewing',
+      quietedBy: actor.email || actor.fullName,
+      quietedAt: new Date().toISOString(),
+    }
+    const next = [item, ...list.filter((x) => !(x.contractNumber === item.contractNumber && x.customerAccount === item.customerAccount))]
+    localStorage.setItem('vektorrx_demo_quieted_expiry_roster', JSON.stringify(next))
+    return item
+  },
+
+  async unquietExpiryRosterLine(contractNumber: string, customerAccount: string): Promise<void> {
+    const list = await this.listQuietedExpiryRosterLines()
+    localStorage.setItem(
+      'vektorrx_demo_quieted_expiry_roster',
+      JSON.stringify(list.filter((x) => !(x.contractNumber === contractNumber.trim() && x.customerAccount === customerAccount.trim()))),
+    )
   },
 
   async listUsers(): Promise<ManagedUser[]> {

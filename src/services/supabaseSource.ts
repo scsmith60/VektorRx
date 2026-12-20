@@ -25,6 +25,7 @@ import type {
   QueryRequest,
   QueryResult,
   QuietedExpiryContract,
+  QuietedExpiryRosterLine,
   QuietRule,
   QuietRuleCondition,
   IgnoreCategory,
@@ -1009,6 +1010,63 @@ export const supabaseSource: DataSource = {
       .from('contract_expiry_quieted')
       .delete()
       .eq('contract_number', contractNumber.trim())
+    fail(error)
+  },
+
+  async listQuietedExpiryRosterLines(): Promise<QuietedExpiryRosterLine[]> {
+    const { data, error } = await requireSupabase()
+      .from('contract_expiry_quieted_roster')
+      .select('contract_number,customer_account,reason,quieted_by,quieted_at')
+      .order('quieted_at', { ascending: false })
+    if (error) {
+      if (/contract_expiry_quieted_roster|does not exist|schema cache/i.test(error.message)) return []
+      fail(error)
+      return []
+    }
+    return ((data ?? []) as Row[]).map((r) => ({
+      contractNumber: s(r.contract_number),
+      customerAccount: s(r.customer_account),
+      reason: s(r.reason),
+      quietedBy: s(r.quieted_by),
+      quietedAt: iso(r.quieted_at),
+    }))
+  },
+
+  async quietExpiryRosterLine(contractNumber: string, customerAccount: string, reason: string, actor): Promise<QuietedExpiryRosterLine> {
+    const cn = contractNumber.trim()
+    const ca = customerAccount.trim()
+    const cleanReason = reason.trim() || 'Not renewing'
+    const { data, error } = await requireSupabase()
+      .from('contract_expiry_quieted_roster')
+      .upsert(
+        {
+          contract_number: cn,
+          customer_account: ca,
+          reason: cleanReason,
+          quieted_by: actor.email || actor.fullName,
+          quieted_at: new Date().toISOString(),
+        },
+        { onConflict: 'contract_number,customer_account' },
+      )
+      .select('contract_number,customer_account,reason,quieted_by,quieted_at')
+      .single()
+    fail(error)
+    const r = data as Row
+    return {
+      contractNumber: s(r.contract_number),
+      customerAccount: s(r.customer_account),
+      reason: s(r.reason),
+      quietedBy: s(r.quieted_by),
+      quietedAt: iso(r.quieted_at),
+    }
+  },
+
+  async unquietExpiryRosterLine(contractNumber: string, customerAccount: string): Promise<void> {
+    const { error } = await requireSupabase()
+      .from('contract_expiry_quieted_roster')
+      .delete()
+      .eq('contract_number', contractNumber.trim())
+      .eq('customer_account', customerAccount.trim())
     fail(error)
   },
 

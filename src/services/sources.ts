@@ -20,6 +20,7 @@ import type {
   QueryResult,
   QuietDraft,
   QuietedExpiryContract,
+  QuietedExpiryRosterLine,
   QuietRule,
   QuietRuleDraft,
   IgnoreCategory,
@@ -99,6 +100,10 @@ export interface DataSource {
   listQuietedExpiryContracts(): Promise<QuietedExpiryContract[]>
   quietExpiryContract(contractNumber: string, reason: string, actor: AppUser): Promise<QuietedExpiryContract>
   unquietExpiryContract(contractNumber: string): Promise<void>
+  /** Individual roster lines (contract + customer) quieted from the Roster expiry drill-down. */
+  listQuietedExpiryRosterLines(): Promise<QuietedExpiryRosterLine[]>
+  quietExpiryRosterLine(contractNumber: string, customerAccount: string, reason: string, actor: AppUser): Promise<QuietedExpiryRosterLine>
+  unquietExpiryRosterLine(contractNumber: string, customerAccount: string): Promise<void>
   listUsers(): Promise<ManagedUser[]>
   updateUserAccess(id: string, patch: { role?: AppRole; isActive?: boolean }): Promise<void>
   /** Admin-only. In Supabase mode this runs server-side via the create-user Edge Function. */

@@ -574,6 +574,14 @@ export interface QuietedExpiryContract {
   quietedAt: string
 }
 
+export interface QuietedExpiryRosterLine {
+  contractNumber: string
+  customerAccount: string
+  reason: string
+  quietedBy: string
+  quietedAt: string
+}
+
 export interface DashboardSnapshot {
   timeframe: Timeframe
   generatedAt: string

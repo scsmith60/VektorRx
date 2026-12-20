@@ -165,6 +165,11 @@ export const quietExpiryContract = (contractNumber: string, reason: string, acto
   activeSource.quietExpiryContract(contractNumber, reason, actor)
 export const unquietExpiryContract = (contractNumber: string) =>
   activeSource.unquietExpiryContract(contractNumber)
+export const listQuietedExpiryRosterLines = () => activeSource.listQuietedExpiryRosterLines()
+export const quietExpiryRosterLine = (contractNumber: string, customerAccount: string, reason: string, actor: AppUser) =>
+  activeSource.quietExpiryRosterLine(contractNumber, customerAccount, reason, actor)
+export const unquietExpiryRosterLine = (contractNumber: string, customerAccount: string) =>
+  activeSource.unquietExpiryRosterLine(contractNumber, customerAccount)
 export const listManagedUsers = (): Promise<ManagedUser[]> => activeSource.listUsers()
 export const updateUserAccess = (id: string, patch: { role?: AppRole; isActive?: boolean }) =>
   activeSource.updateUserAccess(id, patch)
