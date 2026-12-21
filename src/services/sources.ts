@@ -73,6 +73,8 @@ export interface DataSource {
   searchExceptions(query: string, since: Date): Promise<Edi845ExceptionLine[]>
   /** One page of the workbench queue. `next` is the cursor for the following page. */
   listExceptions(req: ExceptionPageRequest): Promise<ExceptionPage>
+  /** Open (non-quieted) exception totals grouped by reason_code for the active timeframe. Null when RPC not installed yet. */
+  listReasonCounts(category: 'PRICING_845' | 'ROSTERING_845', since: Date): Promise<Record<string, number> | null>
   quiet(ids: string[], draft: QuietDraft, actor: AppUser): Promise<void>
   unquiet(ids: string[], actor: AppUser): Promise<void>
   createRule(draft: QuietRuleDraft, actor: AppUser): Promise<{ rule: QuietRule; matched: number }>

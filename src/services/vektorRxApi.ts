@@ -156,6 +156,12 @@ export function listWorkbenchExceptions(
 ): Promise<ExceptionPage> {
   return activeSource.listExceptions({ ...req, since: exceptionWindowStart(timeframe) })
 }
+export function listWorkbenchReasonCounts(
+  timeframe: Timeframe,
+  category: 'PRICING_845' | 'ROSTERING_845',
+): Promise<Record<string, number> | null> {
+  return activeSource.listReasonCounts(category, exceptionWindowStart(timeframe))
+}
 export const runLiveEdiLookup = (params: EdiLookupParams, actor: AppUser): Promise<EdiLookupResult> =>
   activeSource.liveEdiLookup(params, actor)
 export const listExpiryDetails = (kind: ExpiryKind, bucket: ExpiryBucket) =>

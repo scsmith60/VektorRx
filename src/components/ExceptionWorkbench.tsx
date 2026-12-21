@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, BellOff, Bell, Download, Keyboard, Search, VolumeX, X } from 'lucide-react'
 import type { Edi845ExceptionLine, ExceptionCategory, ExceptionCode, QuietDraft, QuietRule, QuietRuleDraft, Timeframe } from '../types'
-import { listWorkbenchExceptions } from '../services/vektorRxApi'
+import { listWorkbenchExceptions, listWorkbenchReasonCounts } from '../services/vektorRxApi'
 import { EXCEPTION_RECEIVED_DAYS } from '../lib/dates'
 import type { Permissions } from '../auth/roles'
 import { CATEGORY_LABELS, EXCEPTION_CODES, SEVERITY_RANK } from '../lib/labels'
@@ -261,11 +261,41 @@ export function ExceptionWorkbench(p: Props) {
     return searched.filter((l) => l.category === view && (showQuieted || !l.isQuieted))
   }, [searched, view, showQuieted])
 
+  const [serverReasonCounts, setServerReasonCounts] = useState<Record<string, number> | null>(null)
+
+  useEffect(() => {
+    if ((view !== 'PRICING_845' && view !== 'ROSTERING_845') || debouncedQuery || showQuieted) {
+      setServerReasonCounts(null)
+      return
+    }
+    let cancelled = false
+    void listWorkbenchReasonCounts(timeframe, view)
+      .then((res) => {
+        if (!cancelled) setServerReasonCounts(res)
+      })
+      .catch(() => {
+        if (!cancelled) setServerReasonCounts(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [view, timeframe, debouncedQuery, showQuieted, p.totalCounts])
+
   const codeCounts = useMemo(() => {
+    if (serverReasonCounts) {
+      return (Object.entries(serverReasonCounts) as [ExceptionCode, number][]).sort((a, b) => b[1] - a[1])
+    }
     const m = new Map<ExceptionCode, number>()
     for (const l of queueBase) m.set(l.reasonCode, (m.get(l.reasonCode) ?? 0) + 1)
     return [...m.entries()].sort((a, b) => b[1] - a[1])
-  }, [queueBase])
+  }, [queueBase, serverReasonCounts])
+
+  const allChipCount = useMemo(() => {
+    if (serverReasonCounts) {
+      return Object.values(serverReasonCounts).reduce((sum, n) => sum + n, 0)
+    }
+    return queueBase.length
+  }, [queueBase.length, serverReasonCounts])
 
   const visible = useMemo(() => {
     const rows = codeFilter ? queueBase.filter((l) => l.reasonCode === codeFilter) : queueBase
@@ -553,7 +583,7 @@ export function ExceptionWorkbench(p: Props) {
           {/* reason-code chips */}
           <div className="flex flex-wrap items-center gap-1.5 border-b border-obsidian-700/70 px-4 py-2">
             <button className={cx('chip cursor-pointer ring-1', !codeFilter ? 'bg-vx-500/20 text-vx-300 ring-vx-500/40' : 'bg-obsidian-700 text-slate-400 ring-obsidian-500')} onClick={() => setCodeFilter(null)}>
-              All ({queueBase.length})
+              All ({allChipCount.toLocaleString()})
             </button>
             {view === 'ROSTERING_845' && unloadedKeys.size > 0 && (
               <button

@@ -249,6 +249,21 @@ export const demoSource: DataSource = {
     return saved
   },
 
+  async listReasonCounts(
+    category: 'PRICING_845' | 'ROSTERING_845',
+    since: Date,
+  ): Promise<Record<string, number> | null> {
+    const sinceMs = since.getTime()
+    const { lines } = resolveExceptions(new Date())
+    const out: Record<string, number> = {}
+    for (const l of lines) {
+      if (l.category !== category || l.isQuieted) continue
+      if (new Date(l.receivedAt).getTime() < sinceMs) continue
+      out[l.reasonCode] = (out[l.reasonCode] ?? 0) + 1
+    }
+    return out
+  },
+
   async listExceptions(req): Promise<{ rows: Edi845ExceptionLine[]; next: { receivedAt: string; id: string } | null }> {
     await sleep(40)
     const sinceMs = req.since.getTime()

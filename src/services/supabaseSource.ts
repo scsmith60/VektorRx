@@ -769,6 +769,28 @@ export const supabaseSource: DataSource = {
     return mapSchedule(data as Row)
   },
 
+  async listReasonCounts(
+    category: 'PRICING_845' | 'ROSTERING_845',
+    since: Date,
+  ): Promise<Record<string, number> | null> {
+    const sb = requireSupabase()
+    const { data, error } = await sb.rpc('vektorrx_reason_counts', {
+      p_category: category,
+      p_since: since.toISOString(),
+    })
+    if (error) {
+      if (/vektorrx_reason_counts|schema cache|does not exist/i.test(error.message)) return null
+      return null
+    }
+    const raw = (data ?? {}) as Record<string, unknown>
+    const out: Record<string, number> = {}
+    for (const [k, v] of Object.entries(raw)) {
+      const n = Number(v)
+      if (Number.isFinite(n) && n > 0) out[k] = n
+    }
+    return out
+  },
+
   async listExceptions(req): Promise<{ rows: Edi845ExceptionLine[]; next: { receivedAt: string; id: string } | null }> {
     const sb = requireSupabase()
     let q = sb
