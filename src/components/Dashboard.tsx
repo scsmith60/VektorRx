@@ -248,14 +248,18 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
       stagePending.current += 1
       stageQueue.current = stageQueue.current.then(async () => {
         try {
-          // One automatic retry: a lone staging UPDATE is milliseconds, so a timeout here
-          // means transient contention (e.g. a concurrent dashboard reload) — retry usually wins.
-          try {
-            await stageUnloadedContract(contractNumber, action, user, reason, manufacturer, ignoreCategory)
-          } catch (first) {
-            if (!/timeout|timed out/i.test(first instanceof Error ? first.message : String(first))) throw first
-            await new Promise((r) => window.setTimeout(r, 1000))
-            await stageUnloadedContract(contractNumber, action, user, reason, manufacturer, ignoreCategory)
+          // A lone staging UPDATE is milliseconds, so a timeout means contention (lock held by an agent write,
+          // or a background reload). Retry with backoff (1s, 2s, 4s) before giving up; other errors fail at once.
+          const delaysMs = [1000, 2000, 4000]
+          for (let attempt = 0; ; attempt += 1) {
+            try {
+              await stageUnloadedContract(contractNumber, action, user, reason, manufacturer, ignoreCategory)
+              break
+            } catch (err) {
+              const timedOut = /timeout|timed out/i.test(err instanceof Error ? err.message : String(err))
+              if (!timedOut || attempt >= delaysMs.length) throw err
+              await new Promise((r) => window.setTimeout(r, delaysMs[attempt]))
+            }
           }
         } catch (e) {
           // Roll the optimistic edit back so the row shows the server truth again.
@@ -265,7 +269,9 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
               unloadedContracts: s.unloadedContracts.map((c) => (c.contractNumber === contractNumber && sameRow(c.manufacturer) ? prev : c)),
             }))
           }
-          notify('error', e instanceof Error ? e.message : 'Staging failed')
+          // Name the contract: with several bulk clicks the toasts otherwise look identical.
+          const msg = e instanceof Error ? e.message : 'Staging failed'
+          notify('error', `${contractNumber} NOT saved as ${action === 'IGNORE' ? 'ignored' : action.toLowerCase()}: ${msg}`)
         } finally {
           stagePending.current = Math.max(0, stagePending.current - 1)
           if (stagePending.current === 0) scheduleBackgroundRefresh()
