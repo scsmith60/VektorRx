@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, OctagonX, RefreshCw, Save } from 'lucide-react'
 import type { AppUser, SyncSchedule, SyncStatus } from '../types'
-import { getSyncSchedule, saveSyncSchedule } from '../services/vektorRxApi'
+import { getSyncSchedule, requestRescan, saveSyncSchedule } from '../services/vektorRxApi'
 import { FREQUENCIES, LOOKBACK_OPTIONS, TIMEZONES, describeSchedule } from '../lib/schedule'
 import { formatDateTime, relativeTime } from '../lib/dates'
 import { Badge, EmptyState, Modal, SectionHeader } from './ui'
@@ -23,6 +23,19 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
   const [draft, setDraft] = useState<SyncSchedule | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [rescanning, setRescanning] = useState(false)
+
+  const handleRescanNow = async () => {
+    setRescanning(true)
+    try {
+      await requestRescan(actor)
+      notify('ok', 'Rescan queued — the VPN agent will pick it up on its next poll.')
+    } catch (e) {
+      notify('error', (e as Error).message || 'Could not queue rescan')
+    } finally {
+      setRescanning(false)
+    }
+  }
   // Full refresh is high-risk (2-year scan, hundreds of thousands of writes, exhausts
   // the Free-tier Disk IO Budget). Both entry points — the one-off "Run full now"
   // button and enabling the scheduled full checkbox — require an explicit second
@@ -202,11 +215,25 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
             </div>
 
             <div className="rounded-md border border-obsidian-600 bg-obsidian-850 p-3">
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
-                <input type="checkbox" className="accent-cyan-400" checked={draft.rescanEnabled} onChange={(e) => set({ rescanEnabled: e.target.checked })} />
-                <b>Rescan unmatched NDCs &amp; customers</b>
-                <span className="text-slate-500">(picks up new products / customers added to SAP)</span>
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+                  <input type="checkbox" className="accent-cyan-400" checked={draft.rescanEnabled} onChange={(e) => set({ rescanEnabled: e.target.checked })} />
+                  <b>Rescan unmatched NDCs &amp; customers</b>
+                  <span className="text-slate-500">(picks up new products / customers added to SAP)</span>
+                </label>
+                {canEdit && (
+                  <button
+                    type="button"
+                    className="btn text-xs"
+                    disabled={syncing || rescanning || draft.rescanReady === false}
+                    onClick={() => void handleRescanNow()}
+                    title="Queue an immediate rescan of unmatched NDCs and customers on the VPN agent"
+                  >
+                    <RefreshCw size={12} className={rescanning ? 'animate-spin' : ''} />
+                    {rescanning ? 'Queuing…' : 'Rescan now'}
+                  </button>
+                )}
+              </div>
               <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
                 When a product or customer that open exceptions were waiting for (<b className="text-slate-400">Missing / invalid NDC</b>, unmatched HIN / DEA / party type) shows up in SAP, every 845 line
                 for it is re-checked back to the start of the full refresh. Lines that now match are cleared, and the contract, price and date problems that were hidden behind the missing

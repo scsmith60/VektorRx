@@ -128,6 +128,7 @@ export const syncEdiToSap = (actor: AppUser): Promise<SyncStatus> => activeSourc
 
 /** Queue a one-off FULL pass (Jan 1 of last year). Admin-only. */
 export const requestFull = (actor: AppUser): Promise<SyncStatus> => activeSource.requestFull(actor)
+export const requestRescan = (actor: AppUser): Promise<SyncStatus> => activeSource.requestRescan(actor)
 
 /** Kill the in-flight scan so the hung Fabric queries are discarded. Manager+. */
 export const releaseSync = (actor: AppUser): Promise<SyncStatus> => activeSource.releaseSync(actor)

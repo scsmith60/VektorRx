@@ -703,6 +703,21 @@ export const supabaseSource: DataSource = {
     return loadSync()
   },
 
+  async requestRescan(actor) {
+    const sb = requireSupabase()
+    const now = new Date().toISOString()
+    // The Vortex agent polls rescan_requested_at and runs a RESCAN once, then clears the flag (0060).
+    const { error } = await sb
+      .from('agent_schedule')
+      .update({ rescan_requested_at: now, rescan_requested_by: actor.email })
+      .eq('id', 1)
+    if (error && /rescan_requested/.test(error.message)) {
+      throw new Error('Rescan now needs migration 0060_rescan_manual.sql. Run it in the Supabase SQL Editor.')
+    }
+    fail(error)
+    return loadSync()
+  },
+
   async releaseSync(actor) {
     const sb = requireSupabase()
     const now = new Date().toISOString()

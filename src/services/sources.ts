@@ -89,6 +89,7 @@ export interface DataSource {
   releaseSync(actor: AppUser): Promise<SyncStatus>
   /** Queue a one-off FULL pass (Jan 1 of last year). Admin-only. */
   requestFull(actor: AppUser): Promise<SyncStatus>
+  requestRescan(actor: AppUser): Promise<SyncStatus>
   /** The agent refresh schedule shown in the Command Center (Schedule tab). */
   getSchedule(): Promise<SyncSchedule>
   /** Manager+. The agent picks the change up on its next poll. */

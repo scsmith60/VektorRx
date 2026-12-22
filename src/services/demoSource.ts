@@ -231,6 +231,11 @@ export const demoSource: DataSource = {
     return syncStatus()
   },
 
+  async requestRescan() {
+    await sleep(600)
+    return syncStatus()
+  },
+
   async releaseSync(actor) {
     await sleep(300)
     return { ...syncStatus(), state: 'DEMO' as const, message: `Released by ${actor.email}` }
