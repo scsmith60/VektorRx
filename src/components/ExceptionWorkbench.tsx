@@ -11,6 +11,7 @@ import { Badge, EmptyState, Modal, SectionHeader } from './ui'
 import { cx, severityTone } from './uiUtils'
 import { QuietDialog, RuleDialog } from './QuietDialogs'
 import { QuietRulesPanel } from './QuietRulesPanel'
+import { withQuiet, withoutQuiet, type QuietState } from '../lib/quiet'
 
 type View = 'PRICING_845' | 'ROSTERING_845' | 'QUIETED' | 'RULES'
 type SortKey =
@@ -58,6 +59,17 @@ interface Props {
   onCreateRule: (draft: QuietRuleDraft) => Promise<boolean>
   onToggleRule: (id: string, enabled: boolean) => Promise<boolean>
   onDeleteRule: (rule: QuietRule) => Promise<boolean>
+  /** Quiet/restore results applied to loaded rows in place, so the list keeps its scroll position. */
+  quietPatch?: QuietPatch | null
+  /** Bumped when quiet rules change; reloads the list from the first page. */
+  reloadToken?: number
+}
+
+export interface QuietPatch {
+  seq: number
+  ids: string[]
+  /** null = restored to the active queue. */
+  quiet: QuietState | null
 }
 
 function contractKeys(n: string): string[] {
@@ -65,6 +77,12 @@ function contractKeys(n: string): string[] {
   if (!t) return []
   const stripped = t.replace(/^0+/, '') || t
   return stripped === t ? [t] : [t, stripped]
+}
+
+function contractKeySet(newlineJoined: string): Set<string> {
+  const keys = new Set<string>()
+  for (const n of newlineJoined.split('\n')) for (const k of contractKeys(n)) keys.add(k)
+  return keys
 }
 
 function cents(n: number): number {
@@ -178,11 +196,9 @@ export function ExceptionWorkbench(p: Props) {
   const [focusId, setFocusId] = useState<string | null>(null)
   const [codeFilter, setCodeFilter] = useState<ExceptionCode | null>(null)
   const [unloadedOnly, setUnloadedOnly] = useState(false)
-  const unloadedKeys = useMemo(() => {
-    const keys = new Set<string>()
-    for (const n of unloadedContractNumbers) for (const k of contractKeys(n)) keys.add(k)
-    return keys
-  }, [unloadedContractNumbers])
+  // The parent rebuilds this array on every render; key memos off its contents so the list doesn't reload.
+  const unloadedSig = unloadedContractNumbers.join('\n')
+  const unloadedKeys = useMemo(() => contractKeySet(unloadedSig), [unloadedSig])
   const unloadedQueryNumbers = useMemo(() => [...unloadedKeys], [unloadedKeys])
   const contractNotLoaded = useCallback(
     (contractNumber: string) => contractKeys(contractNumber).some((k) => unloadedKeys.has(k)),
@@ -202,6 +218,10 @@ export function ExceptionWorkbench(p: Props) {
     return () => window.clearTimeout(timer)
   }, [query])
 
+  const unloadedFilterOn = view === 'ROSTERING_845' && unloadedOnly
+  // Only a change in the not-loaded set while that filter is on should reload the list.
+  const unloadedFilterSig = unloadedFilterOn ? unloadedSig : ''
+
   const loadPage = useCallback(
     async (reset: boolean, nextCursor: { receivedAt: string; id: string } | null) => {
       if (view === 'RULES') return
@@ -212,8 +232,8 @@ export function ExceptionWorkbench(p: Props) {
         const page = await listWorkbenchExceptions(timeframe, {
           view,
           query: debouncedQuery,
-          reasonCode: codeFilter ?? (view === 'ROSTERING_845' && unloadedOnly ? 'CUSTOMER_NOT_ON_CONTRACT' : undefined),
-          contractNumbers: view === 'ROSTERING_845' && unloadedOnly ? unloadedQueryNumbers : undefined,
+          reasonCode: codeFilter ?? (unloadedFilterOn ? 'CUSTOMER_NOT_ON_CONTRACT' : undefined),
+          contractNumbers: unloadedFilterOn ? [...contractKeySet(unloadedFilterSig)] : undefined,
           showQuieted,
           cursor: reset ? undefined : nextCursor ?? undefined,
           limit: PAGE_SIZE,
@@ -234,16 +254,26 @@ export function ExceptionWorkbench(p: Props) {
         if (id === pageRequest.current) setLoadingMore(false)
       }
     },
-    [view, debouncedQuery, codeFilter, unloadedOnly, unloadedQueryNumbers, showQuieted, timeframe],
+    [view, debouncedQuery, codeFilter, unloadedFilterOn, unloadedFilterSig, showQuieted, timeframe],
   )
 
+  const reloadToken = p.reloadToken ?? 0
   useEffect(() => {
     setRows([])
     setCursor(null)
     setHasMore(false)
     if (view === 'RULES') return
     void loadPage(true, null)
-  }, [loadPage, view])
+  }, [loadPage, view, reloadToken])
+
+  const quietPatch = p.quietPatch
+  const [appliedPatchSeq, setAppliedPatchSeq] = useState(quietPatch?.seq ?? 0)
+  if (quietPatch && quietPatch.seq !== appliedPatchSeq) {
+    setAppliedPatchSeq(quietPatch.seq)
+    const ids = new Set(quietPatch.ids)
+    const q = quietPatch.quiet
+    setRows((cur) => cur.map((l) => (ids.has(l.id) ? (q ? withQuiet(l, q) : withoutQuiet(l)) : l)))
+  }
 
   const searched = rows
   const counts = useMemo(() => {

@@ -23,7 +23,7 @@ import { KpiStrip } from './KpiStrip'
 import { ExpiringTile } from './ExpiringTile'
 import { HighlightsPanel } from './HighlightsPanel'
 import { UnloadedContracts } from './UnloadedContracts'
-import { ExceptionWorkbench } from './ExceptionWorkbench'
+import { ExceptionWorkbench, type QuietPatch } from './ExceptionWorkbench'
 import { EmailDrilldown } from './EmailDrilldown'
 import { QueryCenter } from './QueryCenter'
 import { AdminPanel } from './AdminPanel'
@@ -50,6 +50,9 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
   const bgRefreshTimer = useRef<number | null>(null)
   const stageQueue = useRef<Promise<void>>(Promise.resolve())
   const stagePending = useRef(0)
+  const [quietPatch, setQuietPatch] = useState<QuietPatch | null>(null)
+  const quietPatchSeq = useRef(0)
+  const [workbenchReload, setWorkbenchReload] = useState(0)
 
   const { snapshot, loading, refreshing, error, refresh, patch } = useDashboard(prefs.timeframe, true, () => stagePending.current > 0)
   const cancelBackgroundRefresh = useCallback(() => {
@@ -110,6 +113,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
       try {
         await unquietExceptionLines(ids, user)
         patch((s) => ({ ...s, exceptions: s.exceptions.map((l) => (ids.includes(l.id) ? withoutQuiet(l) : l)) }))
+        setQuietPatch({ seq: ++quietPatchSeq.current, ids, quiet: null })
         if (!silent) notify('ok', `Restored ${ids.length} line${ids.length === 1 ? '' : 's'} to the active queue`)
         void refresh({ silent: true })
         return true
@@ -126,10 +130,12 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
       try {
         await quietExceptionLines(ids, draft, user)
         const at = new Date().toISOString()
+        const q = { reason: draft.reason, by: user.fullName, at, expiresAt: draft.expiresAt }
         patch((s) => ({
           ...s,
-          exceptions: s.exceptions.map((l) => (ids.includes(l.id) ? withQuiet(l, { reason: draft.reason, by: user.fullName, at, expiresAt: draft.expiresAt }) : l)),
+          exceptions: s.exceptions.map((l) => (ids.includes(l.id) ? withQuiet(l, q) : l)),
         }))
+        setQuietPatch({ seq: ++quietPatchSeq.current, ids, quiet: q })
         notify('ok', `Quieted ${ids.length} line${ids.length === 1 ? '' : 's'}: ${draft.reason}`, {
           label: 'Undo',
           run: () => void handleUnquiet(ids, true),
@@ -137,6 +143,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
         if (rule) {
           const { matched } = await createQuietRule(rule, user)
           notify('info', `Rule "${rule.name}" created${matched ? ` - quieted ${matched} more matching line${matched === 1 ? '' : 's'}` : ''}`)
+          if (matched) setWorkbenchReload((n) => n + 1)
         }
         void refresh({ silent: true })
         return true
@@ -154,6 +161,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
       try {
         const { matched } = await createQuietRule(draft, user)
         notify('ok', `Rule "${draft.name}" created - quieted ${matched} matching line${matched === 1 ? '' : 's'}`)
+        setWorkbenchReload((n) => n + 1)
         await refresh({ silent: true })
         return true
       } catch (e) {
@@ -168,6 +176,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
     async (id: string, enabled: boolean): Promise<boolean> => {
       try {
         await setQuietRuleEnabled(id, enabled)
+        setWorkbenchReload((n) => n + 1)
         await refresh({ silent: true })
         return true
       } catch (e) {
@@ -183,6 +192,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
       try {
         await deleteQuietRule(rule.id)
         notify('ok', `Deleted rule "${rule.name}"`)
+        setWorkbenchReload((n) => n + 1)
         await refresh({ silent: true })
         return true
       } catch (e) {
@@ -404,6 +414,8 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
                   onCreateRule={handleCreateRule}
                   onToggleRule={handleToggleRule}
                   onDeleteRule={handleDeleteRule}
+                  quietPatch={quietPatch}
+                  reloadToken={workbenchReload}
                 />
               </>
             )}
