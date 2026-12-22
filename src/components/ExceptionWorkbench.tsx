@@ -262,19 +262,25 @@ export function ExceptionWorkbench(p: Props) {
   }, [searched, view, showQuieted])
 
   const [serverReasonCounts, setServerReasonCounts] = useState<Record<string, number> | null>(null)
+  const [serverCountsFailed, setServerCountsFailed] = useState(false)
 
   useEffect(() => {
     if ((view !== 'PRICING_845' && view !== 'ROSTERING_845') || debouncedQuery || showQuieted) {
       setServerReasonCounts(null)
+      setServerCountsFailed(false)
       return
     }
     let cancelled = false
     void listWorkbenchReasonCounts(timeframe, view)
       .then((res) => {
-        if (!cancelled) setServerReasonCounts(res)
+        if (cancelled) return
+        setServerReasonCounts(res)
+        setServerCountsFailed(res === null)
       })
       .catch(() => {
-        if (!cancelled) setServerReasonCounts(null)
+        if (cancelled) return
+        setServerReasonCounts(null)
+        setServerCountsFailed(true)
       })
     return () => {
       cancelled = true
@@ -607,6 +613,11 @@ export function ExceptionWorkbench(p: Props) {
                 {code} ({n})
               </button>
             ))}
+            {serverCountsFailed && (view === 'PRICING_845' || view === 'ROSTERING_845') && (
+              <span className="ml-1 text-[11px] text-amber-300" title="The database did not return open-line totals. Counts shown are only the rows on this page.">
+                ⚠ Totals unavailable (showing loaded rows only). Apply migration 0056 or check the database.
+              </span>
+            )}
           </div>
 
           {/* action bar */}

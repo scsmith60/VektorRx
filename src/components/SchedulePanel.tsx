@@ -390,25 +390,81 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
               ) : null}
             </div>
           )}
-          <div className="rounded-md border border-obsidian-600 bg-obsidian-850 p-3">
-            <div className="panel-title mb-1">Last scheduled run</div>
+          <div
+            className={`rounded-md border p-3 ${
+              /\b(FAILED|ERROR|TIMEOUT|RELEASED)\b/i.test(saved.lastRunMessage ?? '')
+                ? 'border-rose-500/60 bg-rose-950/35'
+                : 'border-obsidian-600 bg-obsidian-850'
+            }`}
+          >
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <div className="panel-title">Last scheduled run</div>
+              {/\b(FAILED|ERROR|TIMEOUT|RELEASED)\b/i.test(saved.lastRunMessage ?? '') && (
+                <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-rose-200 uppercase">
+                  Error
+                </span>
+              )}
+            </div>
             {saved.lastRunAt ? (
               <>
-                <p className="text-slate-300">
+                <p
+                  className={
+                    /\b(FAILED|ERROR|TIMEOUT|RELEASED)\b/i.test(saved.lastRunMessage ?? '')
+                      ? 'text-rose-200'
+                      : 'text-slate-300'
+                  }
+                >
                   {saved.lastRunMode ?? 'run'} · {relativeTime(saved.lastRunAt)}
                 </p>
-                <p className="mt-1 break-words text-[11px] text-slate-500">{saved.lastRunMessage}</p>
+                <p
+                  className={`mt-1 break-words text-[11px] ${
+                    /\b(FAILED|ERROR|TIMEOUT|RELEASED)\b/i.test(saved.lastRunMessage ?? '')
+                      ? 'font-medium text-rose-300'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  {saved.lastRunMessage}
+                </p>
               </>
             ) : (
               <p className="text-slate-500">No run recorded yet.</p>
             )}
           </div>
-          <div className="rounded-md border border-obsidian-600 bg-obsidian-850 p-3">
-            <div className="panel-title mb-1">Last rescan</div>
+          <div
+            className={`rounded-md border p-3 ${
+              /\b(FAILED|ERROR|TIMEOUT|RELEASED)\b/i.test(saved.lastRescanMessage ?? '')
+                ? 'border-rose-500/60 bg-rose-950/35'
+                : 'border-obsidian-600 bg-obsidian-850'
+            }`}
+          >
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <div className="panel-title">Last rescan</div>
+              {/\b(FAILED|ERROR|TIMEOUT|RELEASED)\b/i.test(saved.lastRescanMessage ?? '') && (
+                <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-rose-200 uppercase">
+                  Error
+                </span>
+              )}
+            </div>
             {saved.lastRescanAt ? (
               <>
-                <p className="text-slate-300">{relativeTime(saved.lastRescanAt)}</p>
-                <p className="mt-1 break-words text-[11px] text-slate-500">{saved.lastRescanMessage}</p>
+                <p
+                  className={
+                    /\b(FAILED|ERROR|TIMEOUT|RELEASED)\b/i.test(saved.lastRescanMessage ?? '')
+                      ? 'text-rose-200'
+                      : 'text-slate-300'
+                  }
+                >
+                  {relativeTime(saved.lastRescanAt)}
+                </p>
+                <p
+                  className={`mt-1 break-words text-[11px] ${
+                    /\b(FAILED|ERROR|TIMEOUT|RELEASED)\b/i.test(saved.lastRescanMessage ?? '')
+                      ? 'font-medium text-rose-300'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  {saved.lastRescanMessage}
+                </p>
               </>
             ) : (
               <p className="text-slate-500">No rescan recorded yet.</p>
