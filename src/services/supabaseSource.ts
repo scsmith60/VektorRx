@@ -817,7 +817,10 @@ export const supabaseSource: DataSource = {
       .order('id', { ascending: false })
       .limit(req.limit)
     if (req.view === 'QUIETED') q = q.eq('is_quieted', true)
-    else {
+    else if (req.view === 'CONTRACT_HEADER') {
+      q = q.in('reason_code', ['ROSTER_CONTRACT_DATES', 'PRICE_CONTRACT_DATES'])
+      if (!req.showQuieted) q = q.eq('is_quieted', false)
+    } else {
       q = q.eq('category', req.view)
       if (!req.showQuieted) q = q.eq('is_quieted', false)
     }

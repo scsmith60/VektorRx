@@ -276,7 +276,13 @@ export const demoSource: DataSource = {
     const { lines } = resolveExceptions(new Date())
     let rows = lines
       .filter((line) => new Date(line.receivedAt).getTime() >= sinceMs)
-      .filter((line) => (req.view === 'QUIETED' ? line.isQuieted : line.category === req.view && (req.showQuieted || !line.isQuieted)))
+      .filter((line) =>
+        req.view === 'QUIETED'
+          ? line.isQuieted
+          : req.view === 'CONTRACT_HEADER'
+            ? (line.reasonCode === 'ROSTER_CONTRACT_DATES' || line.reasonCode === 'PRICE_CONTRACT_DATES') && (req.showQuieted || !line.isQuieted)
+            : line.category === req.view && (req.showQuieted || !line.isQuieted),
+      )
       .filter((line) => !req.reasonCode || line.reasonCode === req.reasonCode)
       .filter((line) => !req.contractNumbers || req.contractNumbers.includes(line.contractNumber))
       .filter((line) => !term || [line.contractNumber, line.ndc, line.manufacturer, line.customerName, line.customerAccount, line.deaNumber, line.hin, line.id340b, line.batchId, line.reasonCode, line.itemDescription].filter(Boolean).join(' ').toLowerCase().includes(term))

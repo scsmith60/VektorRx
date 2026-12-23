@@ -13,7 +13,7 @@ import { QuietDialog, RuleDialog } from './QuietDialogs'
 import { QuietRulesPanel } from './QuietRulesPanel'
 import { withQuiet, withoutQuiet, type QuietState } from '../lib/quiet'
 
-type View = 'PRICING_845' | 'ROSTERING_845' | 'QUIETED' | 'RULES'
+type View = 'CONTRACT_HEADER' | 'PRICING_845' | 'ROSTERING_845' | 'QUIETED' | 'RULES'
 type SortKey =
   | 'severity'
   | 'reason'
@@ -229,7 +229,7 @@ export function ExceptionWorkbench(p: Props) {
       setLoadingMore(true)
       if (reset) setLoadError(null)
       try {
-        const page = await listWorkbenchExceptions(timeframe, {
+        const req = {
           view,
           query: debouncedQuery,
           reasonCode: codeFilter ?? (unloadedFilterOn ? 'CUSTOMER_NOT_ON_CONTRACT' : undefined),
@@ -237,7 +237,21 @@ export function ExceptionWorkbench(p: Props) {
           showQuieted,
           cursor: reset ? undefined : nextCursor ?? undefined,
           limit: PAGE_SIZE,
-        })
+        } as const
+        // These queries take milliseconds normally; timeouts happen while the sync agent saturates the database.
+        const delaysMs = [1000, 2000, 4000]
+        let page: Awaited<ReturnType<typeof listWorkbenchExceptions>>
+        for (let attempt = 0; ; attempt += 1) {
+          try {
+            page = await listWorkbenchExceptions(timeframe, req)
+            break
+          } catch (err) {
+            const timedOut = /timeout|timed out/i.test(err instanceof Error ? err.message : String(err))
+            if (!timedOut || attempt >= delaysMs.length || id !== pageRequest.current) throw err
+            await new Promise((r) => window.setTimeout(r, delaysMs[attempt]))
+            if (id !== pageRequest.current) return
+          }
+        }
         if (id !== pageRequest.current) return
         setRows((current) => {
           if (reset) return page.rows
@@ -288,6 +302,11 @@ export function ExceptionWorkbench(p: Props) {
   const queueBase = useMemo(() => {
     if (view === 'QUIETED') return searched.filter((l) => l.isQuieted)
     if (view === 'RULES') return []
+    if (view === 'CONTRACT_HEADER') {
+      return searched.filter(
+        (l) => (l.reasonCode === 'ROSTER_CONTRACT_DATES' || l.reasonCode === 'PRICE_CONTRACT_DATES') && (showQuieted || !l.isQuieted),
+      )
+    }
     return searched.filter((l) => l.category === view && (showQuieted || !l.isQuieted))
   }, [searched, view, showQuieted])
 
@@ -468,15 +487,18 @@ export function ExceptionWorkbench(p: Props) {
           setSelected(new Set())
           break
         case '1':
-          changeView('PRICING_845')
+          changeView('CONTRACT_HEADER')
           break
         case '2':
-          changeView('ROSTERING_845')
+          changeView('PRICING_845')
           break
         case '3':
-          changeView('QUIETED')
+          changeView('ROSTERING_845')
           break
         case '4':
+          changeView('QUIETED')
+          break
+        case '5':
           changeView('RULES')
           break
         case '?':
@@ -582,10 +604,11 @@ export function ExceptionWorkbench(p: Props) {
         }
       />
       <div className="flex flex-wrap items-center border-b border-obsidian-600/70 px-2">
-        {tabBtn('PRICING_845', 'Pricing 845 Exceptions', counts.pricing, '1')}
-        {tabBtn('ROSTERING_845', 'Rostering 845 Exceptions', counts.roster, '2')}
-        {tabBtn('QUIETED', 'Quieted Lines', counts.quieted, '3')}
-        {tabBtn('RULES', 'Quiet Rules', rules.length, '4')}
+        {tabBtn('CONTRACT_HEADER', 'Contract Header Exceptions', undefined, '1')}
+        {tabBtn('PRICING_845', 'Pricing 845 Exceptions', counts.pricing, '2')}
+        {tabBtn('ROSTERING_845', 'Rostering 845 Exceptions', counts.roster, '3')}
+        {tabBtn('QUIETED', 'Quieted Lines', counts.quieted, '4')}
+        {tabBtn('RULES', 'Quiet Rules', rules.length, '5')}
         {view !== 'RULES' && (
         <div className="relative ml-auto w-80 py-1.5">
           <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />

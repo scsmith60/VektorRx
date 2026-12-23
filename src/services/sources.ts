@@ -47,7 +47,7 @@ export interface RawData {
 
 export interface ExceptionPageRequest {
   since: Date
-  view: 'PRICING_845' | 'ROSTERING_845' | 'QUIETED'
+  view: 'CONTRACT_HEADER' | 'PRICING_845' | 'ROSTERING_845' | 'QUIETED'
   query?: string
   reasonCode?: ExceptionCode
   /** When set, only lines whose contract number is in this list (roster: contract not loaded). */
