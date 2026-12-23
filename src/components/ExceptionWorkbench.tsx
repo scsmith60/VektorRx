@@ -312,6 +312,24 @@ export function ExceptionWorkbench(p: Props) {
 
   const [serverReasonCounts, setServerReasonCounts] = useState<Record<string, number> | null>(null)
   const [serverCountsFailed, setServerCountsFailed] = useState(false)
+  const [contractHeaderCount, setContractHeaderCount] = useState<number | undefined>(undefined)
+
+  useEffect(() => {
+    let cancelled = false
+    void Promise.all([
+      listWorkbenchReasonCounts(timeframe, 'ROSTERING_845'),
+      listWorkbenchReasonCounts(timeframe, 'PRICING_845'),
+    ])
+      .then(([rosterRes, pricingRes]) => {
+        if (cancelled) return
+        if (!rosterRes && !pricingRes) return
+        setContractHeaderCount((rosterRes?.ROSTER_CONTRACT_DATES ?? 0) + (pricingRes?.PRICE_CONTRACT_DATES ?? 0))
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [timeframe, p.totalCounts])
 
   useEffect(() => {
     if ((view !== 'PRICING_845' && view !== 'ROSTERING_845') || debouncedQuery || showQuieted) {
@@ -511,7 +529,14 @@ export function ExceptionWorkbench(p: Props) {
   }, [shown, focusId, allSelected, quietTargets, ruleSeed, ruleToDelete, openQuiet, restore, focusLine, perms.canManageRules, toggle])
 
   useEffect(() => {
-    if (focusId) rowRefs.current.get(focusId)?.scrollIntoView({ block: 'nearest' })
+    const container = listRef.current
+    const row = focusId ? rowRefs.current.get(focusId) : null
+    if (!container || !row) return
+    // Vertical-only scroll: scrollIntoView() snaps horizontal scrollLeft back to 0 on wide tables.
+    const cRect = container.getBoundingClientRect()
+    const rRect = row.getBoundingClientRect()
+    if (rRect.top < cRect.top + 36) container.scrollTop -= cRect.top + 36 - rRect.top
+    else if (rRect.bottom > cRect.bottom) container.scrollTop += rRect.bottom - cRect.bottom
   }, [focusId])
 
   const sortHeader = (key: SortKey, label: string, className = '') => (
@@ -604,7 +629,7 @@ export function ExceptionWorkbench(p: Props) {
         }
       />
       <div className="flex flex-wrap items-center border-b border-obsidian-600/70 px-2">
-        {tabBtn('CONTRACT_HEADER', 'Contract Header Exceptions', undefined, '1')}
+        {tabBtn('CONTRACT_HEADER', 'Contract Header Exceptions', contractHeaderCount, '1')}
         {tabBtn('PRICING_845', 'Pricing 845 Exceptions', counts.pricing, '2')}
         {tabBtn('ROSTERING_845', 'Rostering 845 Exceptions', counts.roster, '3')}
         {tabBtn('QUIETED', 'Quieted Lines', counts.quieted, '4')}
