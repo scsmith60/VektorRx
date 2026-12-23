@@ -608,7 +608,7 @@ export function ExceptionWorkbench(p: Props) {
   )
 
   const ruleDisabledMsg = !perms.canQuiet ? 'Your role is read-only' : undefined
-  const isQueue = view === 'PRICING_845' || view === 'ROSTERING_845'
+  const isQueue = view === 'PRICING_845' || view === 'ROSTERING_845' || view === 'CONTRACT_HEADER'
 
   return (
     <section className="panel overflow-hidden">
