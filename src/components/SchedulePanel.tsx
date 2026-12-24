@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, OctagonX, RefreshCw, Save } from 'lucide-react'
 import type { AppUser, SyncSchedule, SyncStatus } from '../types'
 import { getSyncSchedule, requestRescan, saveSyncSchedule } from '../services/vektorRxApi'
-import { FREQUENCIES, LOOKBACK_OPTIONS, TIMEZONES, describeSchedule } from '../lib/schedule'
+import { FREQUENCIES, LOOKBACK_OPTIONS, MIRA_RECHECK_HOURS_OPTIONS, TIMEZONES, describeSchedule } from '../lib/schedule'
 import { formatDateTime, relativeTime } from '../lib/dates'
 import { Badge, EmptyState, Modal, SectionHeader } from './ui'
 
@@ -271,6 +271,50 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
               {draft.rescanReady === false && (
                 <div className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
                   The database does not have the rescan settings yet. Run <span className="font-mono">0005_rescan_schedule.sql</span> in the Supabase SQL Editor - until then the agent does not rescan.
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-md border border-obsidian-600 bg-obsidian-850 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-200">
+                  <input
+                    type="checkbox"
+                    className="accent-cyan-400"
+                    checked={draft.miraRecheckEnabled}
+                    onChange={(e) => set({ miraRecheckEnabled: e.target.checked })}
+                  />
+                  <b>Recheck open MIRA manual exceptions</b>
+                  <span className="text-slate-500">(clears manual pricing rows once loaded in SAP)</span>
+                </label>
+              </div>
+              <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+                Only queries Fabric for archived MIRA batches that still have open, non-quieted pricing exceptions — cleared and quieted batches are skipped.
+              </p>
+              <div className="mt-3 grid gap-3 md:grid-cols-2">
+                <label className="block space-y-1">
+                  <span className="panel-title">Recheck interval</span>
+                  <select
+                    className="input"
+                    value={draft.miraRecheckHours}
+                    onChange={(e) => set({ miraRecheckHours: Number(e.target.value) })}
+                    disabled={!draft.miraRecheckEnabled}
+                  >
+                    {(MIRA_RECHECK_HOURS_OPTIONS.includes(draft.miraRecheckHours as (typeof MIRA_RECHECK_HOURS_OPTIONS)[number])
+                      ? [...MIRA_RECHECK_HOURS_OPTIONS]
+                      : [...MIRA_RECHECK_HOURS_OPTIONS, draft.miraRecheckHours].sort((a, b) => a - b)
+                    ).map((h) => (
+                      <option key={h} value={h}>
+                        {h === 1 ? 'Every 1 hour' : `Every ${h} hours`}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="block text-[11px] text-slate-500">Per-batch cooldown (+small stagger so batches don&apos;t spike together)</span>
+                </label>
+              </div>
+              {draft.miraRecheckReady === false && (
+                <div className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+                  Run <span className="font-mono">0068_mira_manual_recheck_schedule.sql</span> in the Supabase SQL Editor to persist this setting (agent defaults to 2h until then).
                 </div>
               )}
             </div>
@@ -569,5 +613,7 @@ function strip(s: SyncSchedule) {
     rescanEnabled: s.rescanEnabled,
     rescanFrequency: s.rescanFrequency,
     rescanTimeLocal: s.rescanTimeLocal,
+    miraRecheckEnabled: s.miraRecheckEnabled,
+    miraRecheckHours: s.miraRecheckHours,
   }
 }

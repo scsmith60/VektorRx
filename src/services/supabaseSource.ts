@@ -292,6 +292,8 @@ const mapSchedule = (r: Row): SyncSchedule => ({
   rescanEnabled: r.rescan_enabled === undefined ? DEFAULT_SCHEDULE.rescanEnabled : r.rescan_enabled !== false,
   rescanFrequency: (s(r.rescan_frequency) || DEFAULT_SCHEDULE.rescanFrequency) as SyncFrequency,
   rescanTimeLocal: s(r.rescan_time_local) || DEFAULT_SCHEDULE.rescanTimeLocal,
+  miraRecheckEnabled: r.mira_recheck_enabled === undefined ? DEFAULT_SCHEDULE.miraRecheckEnabled : r.mira_recheck_enabled !== false,
+  miraRecheckHours: n(r.mira_recheck_hours) || DEFAULT_SCHEDULE.miraRecheckHours,
   lastRunAt: oiso(r.last_run_at),
   lastRunMode: os(r.last_run_mode),
   lastRunMessage: os(r.last_run_message),
@@ -300,6 +302,7 @@ const mapSchedule = (r: Row): SyncSchedule => ({
   fullRequestedAt: oiso(r.full_requested_at),
   fullRequestedBy: os(r.full_requested_by),
   rescanReady: r.rescan_enabled !== undefined,
+  miraRecheckReady: r.mira_recheck_enabled !== undefined,
   updatedBy: os(r.updated_by),
   updatedAt: oiso(r.updated_at),
 })
@@ -772,6 +775,12 @@ export const supabaseSource: DataSource = {
               rescan_enabled: schedule.rescanEnabled,
               rescan_frequency: schedule.rescanFrequency,
               rescan_time_local: schedule.rescanTimeLocal,
+            }),
+        ...(schedule.miraRecheckReady === false
+          ? {}
+          : {
+              mira_recheck_enabled: schedule.miraRecheckEnabled,
+              mira_recheck_hours: schedule.miraRecheckHours,
             }),
       })
       .eq('id', 1)

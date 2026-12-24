@@ -12,6 +12,8 @@ export const DEFAULT_SCHEDULE: SyncSchedule = {
   rescanEnabled: true,
   rescanFrequency: 'every_6h',
   rescanTimeLocal: '03:00',
+  miraRecheckEnabled: true,
+  miraRecheckHours: 2,
 }
 
 export const FREQUENCIES: ReadonlyArray<{ id: SyncFrequency; label: string; hint: string; needsTime: 'none' | 'anchor' | 'time' }> = [
@@ -36,6 +38,8 @@ export const TIMEZONES: ReadonlyArray<{ id: string; label: string }> = [
 ]
 
 export const LOOKBACK_OPTIONS = [14, 30, 45, 60, 90, 180] as const
+
+export const MIRA_RECHECK_HOURS_OPTIONS = [1, 2, 4, 6, 12, 24] as const
 
 export const isHm = (v: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v)
 
@@ -65,6 +69,11 @@ export function describeSchedule(s: SyncSchedule): string {
     const when =
       f?.needsTime === 'time' ? `${f.label} at ${s.rescanTimeLocal}` : f?.needsTime === 'anchor' ? `${f.label} from ${s.rescanTimeLocal}` : (f?.label ?? s.rescanFrequency)
     parts.push(`unmatched NDC / customer rescan: ${when.charAt(0).toLowerCase()}${when.slice(1)}`)
+  }
+  if (!s.miraRecheckEnabled) {
+    parts.push('MIRA manual recheck off')
+  } else {
+    parts.push(`MIRA manual recheck every ${s.miraRecheckHours}h`)
   }
   return parts.join(' · ')
 }

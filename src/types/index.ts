@@ -511,6 +511,9 @@ export interface SyncSchedule {
   rescanEnabled: boolean
   rescanFrequency: SyncFrequency
   rescanTimeLocal: string
+  /** Periodic recheck of open, non-quieted MIRA manual pricing exceptions against Vistex (migration 0068). */
+  miraRecheckEnabled: boolean
+  miraRecheckHours: number
   /** Written by the agent. */
   lastRunAt?: string
   lastRunMode?: string
@@ -522,6 +525,8 @@ export interface SyncSchedule {
   fullRequestedBy?: string
   /** False when the database has no rescan columns yet (migration 0005 not run) - the agent will not rescan. */
   rescanReady?: boolean
+  /** False when the database has no MIRA recheck columns yet (migration 0068 not run). */
+  miraRecheckReady?: boolean
   updatedBy?: string
   updatedAt?: string
 }
