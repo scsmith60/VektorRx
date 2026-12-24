@@ -24,12 +24,23 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [rescanning, setRescanning] = useState(false)
+  const [rescanQueued, setRescanQueued] = useState(false)
   const [miraRechecking, setMiraRechecking] = useState(false)
+  const [miraRecheckQueued, setMiraRecheckQueued] = useState(false)
+
+  useEffect(() => {
+    // Once a sync finishes (lastSyncAt advances) or the agent isn't syncing after a release, unlock queued buttons.
+    if (sync?.state && sync.state !== 'SYNCING') {
+      setRescanQueued(false)
+      setMiraRecheckQueued(false)
+    }
+  }, [sync?.state, sync?.lastSyncAt])
 
   const handleRescanNow = async () => {
     setRescanning(true)
     try {
       await requestRescan(actor)
+      setRescanQueued(true)
       notify('ok', 'Rescan queued — the VPN agent will pick it up on its next poll.')
     } catch (e) {
       notify('error', (e as Error).message || 'Could not queue rescan')
@@ -42,6 +53,7 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
     setMiraRechecking(true)
     try {
       await requestMiraRecheck(actor)
+      setMiraRecheckQueued(true)
       notify('ok', 'MIRA manual recheck queued — the VPN agent will pick it up on its next poll.')
     } catch (e) {
       notify('error', (e as Error).message || 'Could not queue MIRA manual recheck')
@@ -112,6 +124,7 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
   }
 
   const agentTone = sync?.state === 'LIVE' || sync?.state === 'SYNCING' || sync?.state === 'DEMO' ? 'emerald' : sync?.state === 'ERROR' || sync?.state === 'OFFLINE' ? 'rose' : 'amber'
+  const agentBusy = syncing || sync?.state === 'SYNCING'
   const miraStaging = sync?.miraStaging
 
   return (
@@ -125,14 +138,14 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
               <button
                 className="btn !border-dashed !border-slate-600 !bg-slate-800/50 !text-slate-400 opacity-60 hover:!border-amber-500/60 hover:!text-amber-300"
                 onClick={() => { setFullConfirm('once'); setFullAck(false) }}
-                disabled={!canEdit || syncing}
-                title={canEdit ? 'HIGH-RISK: queues a one-off FULL pass (Jan 1 of last year). Requires confirmation - only on a Pro-tier DB with IO headroom' : 'Admins only'}
+                disabled={!canEdit || agentBusy}
+                title={canEdit ? (agentBusy ? 'Sync already queued or running' : 'HIGH-RISK: queues a one-off FULL pass (Jan 1 of last year). Requires confirmation - only on a Pro-tier DB with IO headroom') : 'Admins only'}
               >
                 <AlertTriangle size={13} /> Run full now
               </button>
             )}
-            <button className="btn" onClick={onSyncNow} disabled={!canEdit || syncing} title={canEdit ? 'Ask the agent to refresh right now' : 'Admins only'}>
-              <RefreshCw size={13} className={syncing ? 'animate-spin' : ''} /> {syncing ? 'Requesting…' : 'Run now'}
+            <button className="btn" onClick={onSyncNow} disabled={!canEdit || agentBusy} title={canEdit ? (agentBusy ? 'Sync already queued or running' : 'Ask the agent to refresh right now') : 'Admins only'}>
+              <RefreshCw size={13} className={agentBusy ? 'animate-spin' : ''} /> {syncing ? 'Requesting…' : sync?.state === 'SYNCING' ? 'Syncing…' : 'Run now'}
             </button>
           </div>
         }
@@ -238,12 +251,12 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
                   <button
                     type="button"
                     className="btn text-xs"
-                    disabled={syncing || rescanning || draft.rescanReady === false}
+                    disabled={agentBusy || rescanning || rescanQueued || draft.rescanReady === false}
                     onClick={() => void handleRescanNow()}
-                    title="Queue an immediate rescan of unmatched NDCs and customers on the VPN agent"
+                    title={agentBusy || rescanQueued ? 'Already queued or running on the VPN agent' : 'Queue an immediate rescan of unmatched NDCs and customers on the VPN agent'}
                   >
-                    <RefreshCw size={12} className={rescanning ? 'animate-spin' : ''} />
-                    {rescanning ? 'Queuing…' : 'Rescan now'}
+                    <RefreshCw size={12} className={rescanning || rescanQueued ? 'animate-spin' : ''} />
+                    {rescanning ? 'Queuing…' : rescanQueued ? 'Queued…' : 'Rescan now'}
                   </button>
                 )}
               </div>
@@ -304,12 +317,12 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
                   <button
                     type="button"
                     className="btn text-xs"
-                    disabled={syncing || miraRechecking || draft.miraRecheckReady === false}
+                    disabled={agentBusy || miraRechecking || miraRecheckQueued || draft.miraRecheckReady === false}
                     onClick={() => void handleMiraRecheckNow()}
-                    title="Queue an immediate recheck of open, non-quieted MIRA manual exceptions on the VPN agent"
+                    title={agentBusy || miraRecheckQueued ? 'Already queued or running on the VPN agent' : 'Queue an immediate recheck of open, non-quieted MIRA manual exceptions on the VPN agent'}
                   >
-                    <RefreshCw size={12} className={miraRechecking ? 'animate-spin' : ''} />
-                    {miraRechecking ? 'Queuing…' : 'Recheck now'}
+                    <RefreshCw size={12} className={miraRechecking || miraRecheckQueued ? 'animate-spin' : ''} />
+                    {miraRechecking ? 'Queuing…' : miraRecheckQueued ? 'Queued…' : 'Recheck now'}
                   </button>
                 )}
               </div>
