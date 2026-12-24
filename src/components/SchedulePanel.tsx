@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, OctagonX, RefreshCw, Save } from 'lucide-react'
 import type { AppUser, SyncSchedule, SyncStatus } from '../types'
-import { getSyncSchedule, requestRescan, saveSyncSchedule } from '../services/vektorRxApi'
+import { getSyncSchedule, requestMiraRecheck, requestRescan, saveSyncSchedule } from '../services/vektorRxApi'
 import { FREQUENCIES, LOOKBACK_OPTIONS, MIRA_RECHECK_HOURS_OPTIONS, TIMEZONES, describeSchedule } from '../lib/schedule'
 import { formatDateTime, relativeTime } from '../lib/dates'
 import { Badge, EmptyState, Modal, SectionHeader } from './ui'
@@ -24,6 +24,7 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [rescanning, setRescanning] = useState(false)
+  const [miraRechecking, setMiraRechecking] = useState(false)
 
   const handleRescanNow = async () => {
     setRescanning(true)
@@ -34,6 +35,18 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
       notify('error', (e as Error).message || 'Could not queue rescan')
     } finally {
       setRescanning(false)
+    }
+  }
+
+  const handleMiraRecheckNow = async () => {
+    setMiraRechecking(true)
+    try {
+      await requestMiraRecheck(actor)
+      notify('ok', 'MIRA manual recheck queued — the VPN agent will pick it up on its next poll.')
+    } catch (e) {
+      notify('error', (e as Error).message || 'Could not queue MIRA manual recheck')
+    } finally {
+      setMiraRechecking(false)
     }
   }
   // Full refresh is high-risk (2-year scan, hundreds of thousands of writes, exhausts
@@ -287,6 +300,18 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
                   <b>Recheck open MIRA manual exceptions</b>
                   <span className="text-slate-500">(clears manual pricing rows once loaded in SAP)</span>
                 </label>
+                {canEdit && (
+                  <button
+                    type="button"
+                    className="btn text-xs"
+                    disabled={syncing || miraRechecking || draft.miraRecheckReady === false}
+                    onClick={() => void handleMiraRecheckNow()}
+                    title="Queue an immediate recheck of open, non-quieted MIRA manual exceptions on the VPN agent"
+                  >
+                    <RefreshCw size={12} className={miraRechecking ? 'animate-spin' : ''} />
+                    {miraRechecking ? 'Queuing…' : 'Recheck now'}
+                  </button>
+                )}
               </div>
               <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
                 Only queries Fabric for archived MIRA batches that still have open, non-quieted pricing exceptions — cleared and quieted batches are skipped.

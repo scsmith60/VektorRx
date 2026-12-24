@@ -721,6 +721,20 @@ export const supabaseSource: DataSource = {
     return loadSync()
   },
 
+  async requestMiraRecheck(actor) {
+    const sb = requireSupabase()
+    const now = new Date().toISOString()
+    const { error } = await sb
+      .from('agent_schedule')
+      .update({ mira_recheck_requested_at: now, mira_recheck_requested_by: actor.email })
+      .eq('id', 1)
+    if (error && /mira_recheck_requested/.test(error.message)) {
+      throw new Error('Recheck now needs migration 0068_mira_manual_recheck_schedule.sql. Run it in the Supabase SQL Editor.')
+    }
+    fail(error)
+    return loadSync()
+  },
+
   async releaseSync(actor) {
     const sb = requireSupabase()
     const now = new Date().toISOString()
