@@ -44,6 +44,7 @@ export const CATEGORY_LABELS: Record<ExceptionCategory, string> = {
 }
 
 export const QUICK_QUIET_REASONS: readonly string[] = [
+  'TO effective date verified',
   'Known future effective date',
   'Non-stock NDC / out of distribution scope',
   'Duplicate 845 re-transmission',

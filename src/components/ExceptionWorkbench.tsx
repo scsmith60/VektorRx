@@ -164,6 +164,42 @@ function sourceLabel(line: Edi845ExceptionLine): string {
   return '845'
 }
 
+const EXPORT_SHARED = ['id', 'reasonCode', 'reasonLabel', 'severity', 'contractNumber', 'manufacturer', 'gpo', 'sourceAgent'] as const
+const EXPORT_DATES = ['dateScope', 'effectiveDate', 'expirationDate', 'sapEffectiveDate', 'sapExpirationDate', 'differs', 'batchId', 'receivedAt'] as const
+const EXPORT_QUIET = ['isQuieted', 'quietReason', 'quietedBy', 'quietedAt', 'quietExpiresAt'] as const
+const EXPORT_PRICING = ['ndc', 'itemDescription', 'sapProductNumber', 'ediPrice', 'sapPrice', 'uom'] as const
+const EXPORT_ROSTER = ['customerName', 'customerAccount', 'tradeOrg', 'deaNumber', 'hin', 'id340b', 'fuzzyMatch', 'fuzzyMatchReason', 'fuzzySapName'] as const
+
+/** Columns that belong to the open tab. Customer fields stay off the contract-header and pricing exports. */
+function exportColumns(view: View, includeQuiet: boolean): string[] {
+  const quiet = includeQuiet ? [...EXPORT_QUIET] : []
+  if (view === 'CONTRACT_HEADER') return [...EXPORT_SHARED, ...EXPORT_DATES, ...quiet]
+  if (view === 'PRICING_845') return [...EXPORT_SHARED, ...EXPORT_PRICING, ...EXPORT_DATES, ...quiet]
+  if (view === 'ROSTERING_845') return [...EXPORT_SHARED, ...EXPORT_ROSTER, ...EXPORT_DATES, ...quiet]
+  return [...EXPORT_SHARED, 'category', ...EXPORT_PRICING, ...EXPORT_ROSTER, ...EXPORT_DATES, ...quiet]
+}
+
+/** Header date mismatches are one contract fact. Older syncs stored one row per roster line. */
+function collapseContractHeaderRows(rows: Edi845ExceptionLine[]): Edi845ExceptionLine[] {
+  const seen = new Set<string>()
+  const out: Edi845ExceptionLine[] = []
+  for (const row of rows) {
+    const key = [
+      row.reasonCode,
+      row.contractNumber,
+      row.manufacturer,
+      row.effectiveDate,
+      row.expirationDate,
+      row.sapEffectiveDate ?? '',
+      row.sapExpirationDate ?? '',
+    ].join('|')
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(row)
+  }
+  return out
+}
+
 function dateDiffLabel(line: Edi845ExceptionLine): string {
   const scope = line.dateScope === 'contract' ? 'Contract' : line.dateScope === 'customer' ? 'Customer' : line.dateScope === 'product' ? 'Product' : ''
   if (!line.dateScope && !line.sapEffectiveDate && !line.sapExpirationDate) return 'SAP date not saved yet'
@@ -569,10 +605,11 @@ export function ExceptionWorkbench(p: Props) {
       } while (next)
       const dir = sort.dir === 'asc' ? 1 : -1
       const ordered = [...all].sort((a, b) => compareBy(sort.key, a, b) * dir || b.receivedAt.localeCompare(a.receivedAt))
+      const exportRows = view === 'CONTRACT_HEADER' ? collapseContractHeaderRows(ordered) : ordered
       downloadCsv(
         `vektorrx-845-${view.toLowerCase()}.csv`,
-        ['id', 'category', 'reasonCode', 'severity', 'contractNumber', 'manufacturer', 'gpo', 'sourceAgent', 'ndc', 'itemDescription', 'sapProductNumber', 'ediPrice', 'sapPrice', 'uom', 'customerName', 'customerAccount', 'tradeOrg', 'fuzzyMatch', 'fuzzyMatchReason', 'fuzzySapName', 'deaNumber', 'hin', 'id340b', 'dateScope', 'effectiveDate', 'expirationDate', 'sapEffectiveDate', 'sapExpirationDate', 'batchId', 'receivedAt', 'isQuieted', 'quietReason', 'quietedBy', 'quietedAt', 'quietExpiresAt'],
-        ordered as unknown as Record<string, unknown>[],
+        exportColumns(view, showQuieted),
+        exportRows.map((row) => ({ ...row, differs: dateDiffLabel(row) })) as unknown as Record<string, unknown>[],
       )
     } finally {
       setExporting(false)
