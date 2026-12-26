@@ -257,6 +257,8 @@ export type RosterExceptionCode =
   | 'ROSTER_CONTRACT_DATES'
   /** Matched in SAP while Vistex GPO unknown — may scrub after Apexus/HRSA/PHS load. */
   | 'UNKNOWN_GPO_AFFILIATION'
+  /** Closed ('*') SAP account that is still an active member of the chargeback contract. */
+  | 'INACTIVE_ON_CONTRACT'
 
 export type ExceptionCode = PricingExceptionCode | RosterExceptionCode
 export type Severity = 'HIGH' | 'MEDIUM' | 'LOW'

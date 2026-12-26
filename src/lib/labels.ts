@@ -34,6 +34,7 @@ export const EXCEPTION_CODES: Record<ExceptionCode, { category: ExceptionCategor
   CUSTOMER_NOT_ON_CONTRACT: { category: 'ROSTERING_845', label: 'Customer not on SAP contract', severity: 'HIGH' },
   ROSTER_CONTRACT_DATES: { category: 'ROSTERING_845', label: 'Contract dates differ from SAP (roster)', severity: 'MEDIUM' },
   UNKNOWN_GPO_AFFILIATION: { category: 'ROSTERING_845', label: 'Unknown GPO affiliation', severity: 'LOW' },
+  INACTIVE_ON_CONTRACT: { category: 'ROSTERING_845', label: 'Inactive customer is on contract', severity: 'HIGH' },
 }
 
 export const EXCEPTION_CODE_LIST = Object.keys(EXCEPTION_CODES) as ExceptionCode[]
