@@ -158,6 +158,9 @@ export function listWorkbenchExceptions(
 ): Promise<ExceptionPage> {
   return activeSource.listExceptions({ ...req, since: exceptionWindowStart(timeframe) })
 }
+export function countWorkbenchUnloadedRosterLines(timeframe: Timeframe, contractNumbers: string[]): Promise<number> {
+  return activeSource.countUnloadedRosterLines(exceptionWindowStart(timeframe), contractNumbers)
+}
 export function listWorkbenchReasonCounts(
   timeframe: Timeframe,
   category: 'PRICING_845' | 'ROSTERING_845',

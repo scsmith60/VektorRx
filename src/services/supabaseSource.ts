@@ -830,6 +830,22 @@ export const supabaseSource: DataSource = {
     return out
   },
 
+  async countUnloadedRosterLines(since: Date, contractNumbers: string[]): Promise<number> {
+    if (contractNumbers.length === 0) return 0
+    const sb = requireSupabase()
+    const { count, error } = await sb
+      .from('edi845_exceptions')
+      .select('id', { count: 'exact', head: true })
+      .is('resolved_at', null)
+      .eq('is_quieted', false)
+      .eq('category', 'ROSTERING_845')
+      .eq('reason_code', 'CUSTOMER_NOT_ON_CONTRACT')
+      .gte('received_at', since.toISOString())
+      .in('contract_number', contractNumbers)
+    fail(error)
+    return count ?? 0
+  },
+
   async listExceptions(req): Promise<{ rows: Edi845ExceptionLine[]; next: { receivedAt: string; id: string } | null }> {
     const sb = requireSupabase()
     let q = sb

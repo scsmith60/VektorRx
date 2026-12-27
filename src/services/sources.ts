@@ -75,6 +75,8 @@ export interface DataSource {
   listExceptions(req: ExceptionPageRequest): Promise<ExceptionPage>
   /** Open (non-quieted) exception totals grouped by reason_code for the active timeframe. Null when RPC not installed yet. */
   listReasonCounts(category: 'PRICING_845' | 'ROSTERING_845', since: Date): Promise<Record<string, number> | null>
+  /** Open customer-not-on-contract rows whose contract is still on Contracts Not Loaded. */
+  countUnloadedRosterLines(since: Date, contractNumbers: string[]): Promise<number>
   quiet(ids: string[], draft: QuietDraft, actor: AppUser): Promise<void>
   unquiet(ids: string[], actor: AppUser): Promise<void>
   createRule(draft: QuietRuleDraft, actor: AppUser): Promise<{ rule: QuietRule; matched: number }>

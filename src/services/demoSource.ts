@@ -275,6 +275,21 @@ export const demoSource: DataSource = {
     return out
   },
 
+  async countUnloadedRosterLines(since: Date, contractNumbers: string[]): Promise<number> {
+    if (contractNumbers.length === 0) return 0
+    const sinceMs = since.getTime()
+    const wanted = new Set(contractNumbers)
+    const { lines } = resolveExceptions(new Date())
+    return lines.filter(
+      (line) =>
+        line.category === 'ROSTERING_845' &&
+        line.reasonCode === 'CUSTOMER_NOT_ON_CONTRACT' &&
+        !line.isQuieted &&
+        new Date(line.receivedAt).getTime() >= sinceMs &&
+        wanted.has(line.contractNumber),
+    ).length
+  },
+
   async listExceptions(req): Promise<{ rows: Edi845ExceptionLine[]; next: { receivedAt: string; id: string } | null }> {
     await sleep(40)
     const sinceMs = req.since.getTime()
