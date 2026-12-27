@@ -42,6 +42,7 @@ import { DEFAULT_SCHEDULE } from '../lib/schedule'
 import { evaluateSync } from '../lib/syncHealth'
 import { buildExpirySummary } from '../lib/expiry'
 import { sapCustomerAccount } from '../lib/format'
+import { UNMATCHED_REASON_CODES, UNMATCHED_REASON_IN } from '../lib/exceptionQueue'
 import { deriveConditions } from '../lib/quiet'
 import { isoDay } from '../lib/dates'
 import { requireSupabase } from '../lib/supabase'
@@ -842,6 +843,12 @@ export const supabaseSource: DataSource = {
     if (req.view === 'QUIETED') q = q.eq('is_quieted', true)
     else if (req.view === 'CONTRACT_HEADER') {
       q = q.in('reason_code', ['ROSTER_CONTRACT_DATES', 'PRICE_CONTRACT_DATES'])
+      if (!req.showQuieted) q = q.eq('is_quieted', false)
+    } else if (req.view === 'UNMATCHED_IDS') {
+      q = q.eq('category', 'ROSTERING_845').in('reason_code', [...UNMATCHED_REASON_CODES])
+      if (!req.showQuieted) q = q.eq('is_quieted', false)
+    } else if (req.view === 'ROSTERING_845') {
+      q = q.eq('category', 'ROSTERING_845').not('reason_code', 'in', UNMATCHED_REASON_IN)
       if (!req.showQuieted) q = q.eq('is_quieted', false)
     } else {
       q = q.eq('category', req.view)

@@ -72,7 +72,7 @@ function Line({ label, received, loaded, failed, pending }: { label: string; rec
 
 interface Props {
   snapshot: DashboardSnapshot
-  activeCounts: { pricing: number; roster: number; quieted: number }
+  activeCounts: { pricing: number; roster: number; unmatched: number; quieted: number }
   onNavigate: (t: MainTab) => void
   onOpenEmails: () => void
 }
@@ -159,8 +159,8 @@ export function KpiStrip({ snapshot: s, activeCounts, onNavigate, onOpenEmails }
       </Card>
 
       <Card icon={<VolumeX size={14} />} title="845 Exceptions" accent="rose" onClick={() => onNavigate('exceptions')}>
-        <Big value={fmtInt(activeCounts.pricing + activeCounts.roster)} sub="active" />
-        <div className="grid grid-cols-2 gap-1.5">
+        <Big value={fmtInt(activeCounts.pricing + activeCounts.roster + activeCounts.unmatched)} sub="active" />
+        <div className="grid grid-cols-3 gap-1.5">
           <div className="rounded border border-obsidian-600 bg-obsidian-850 p-1.5">
             <div className="font-mono text-base text-slate-100">{fmtInt(activeCounts.pricing)}</div>
             <div className="text-[10px] text-slate-500">Pricing 845</div>
@@ -168,6 +168,10 @@ export function KpiStrip({ snapshot: s, activeCounts, onNavigate, onOpenEmails }
           <div className="rounded border border-obsidian-600 bg-obsidian-850 p-1.5">
             <div className="font-mono text-base text-slate-100">{fmtInt(activeCounts.roster)}</div>
             <div className="text-[10px] text-slate-500">Rostering 845</div>
+          </div>
+          <div className="rounded border border-obsidian-600 bg-obsidian-850 p-1.5">
+            <div className="font-mono text-base text-slate-100">{fmtInt(activeCounts.unmatched)}</div>
+            <div className="text-[10px] text-slate-500">Unmatched identifiers</div>
           </div>
         </div>
         <div className="flex items-center gap-1.5 text-[11px] text-slate-400">

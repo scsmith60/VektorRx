@@ -4,6 +4,7 @@ import type { Edi845ExceptionLine, ExceptionCategory, ExceptionCode, QuietDraft,
 import { listWorkbenchExceptions, listWorkbenchReasonCounts } from '../services/vektorRxApi'
 import { EXCEPTION_RECEIVED_DAYS } from '../lib/dates'
 import type { Permissions } from '../auth/roles'
+import { isUnmatchedReason, reasonCountsForView, splitRosterReasonCounts } from '../lib/exceptionQueue'
 import { CATEGORY_LABELS, EXCEPTION_CODES, SEVERITY_RANK } from '../lib/labels'
 import { downloadCsv, fmtMoney } from '../lib/format'
 import { formatDate, formatDateTime, relativeTime } from '../lib/dates'
@@ -13,7 +14,7 @@ import { QuietDialog, RuleDialog } from './QuietDialogs'
 import { QuietRulesPanel } from './QuietRulesPanel'
 import { withQuiet, withoutQuiet, type QuietState } from '../lib/quiet'
 
-type View = 'CONTRACT_HEADER' | 'PRICING_845' | 'ROSTERING_845' | 'QUIETED' | 'RULES'
+type View = 'CONTRACT_HEADER' | 'PRICING_845' | 'ROSTERING_845' | 'UNMATCHED_IDS' | 'QUIETED' | 'RULES'
 type SortKey =
   | 'severity'
   | 'reason'
@@ -49,7 +50,7 @@ interface Props {
   /** Contract numbers still on Contracts Not Loaded. Roster lines for these are open because SAP has no contract to match. */
   unloadedContractNumbers?: string[]
   timeframe: Timeframe
-  totalCounts?: { pricing: number; roster: number; quieted: number }
+  totalCounts?: { pricing: number; roster: number; unmatched?: number; quieted: number }
   rules: QuietRule[]
   showQuieted: boolean
   perms: Permissions
@@ -175,7 +176,7 @@ function exportColumns(view: View, includeQuiet: boolean): string[] {
   const quiet = includeQuiet ? [...EXPORT_QUIET] : []
   if (view === 'CONTRACT_HEADER') return [...EXPORT_SHARED, ...EXPORT_DATES, ...quiet]
   if (view === 'PRICING_845') return [...EXPORT_SHARED, ...EXPORT_PRICING, ...EXPORT_DATES, ...quiet]
-  if (view === 'ROSTERING_845') return [...EXPORT_SHARED, ...EXPORT_ROSTER, ...EXPORT_DATES, ...quiet]
+  if (view === 'ROSTERING_845' || view === 'UNMATCHED_IDS') return [...EXPORT_SHARED, ...EXPORT_ROSTER, ...EXPORT_DATES, ...quiet]
   return [...EXPORT_SHARED, 'category', ...EXPORT_PRICING, ...EXPORT_ROSTER, ...EXPORT_DATES, ...quiet]
 }
 
@@ -326,15 +327,24 @@ export function ExceptionWorkbench(p: Props) {
   }
 
   const searched = rows
+  const [rosterReasonCounts, setRosterReasonCounts] = useState<Record<string, number> | null>(null)
   const counts = useMemo(() => {
-    if (p.totalCounts) return p.totalCounts
     const all = exceptions
-    return {
-      pricing: all.filter((l) => l.category === 'PRICING_845' && !l.isQuieted).length,
-      roster: all.filter((l) => l.category === 'ROSTERING_845' && !l.isQuieted).length,
-      quieted: all.filter((l) => l.isQuieted).length,
+    const pricing = p.totalCounts?.pricing ?? all.filter((l) => l.category === 'PRICING_845' && !l.isQuieted).length
+    const quieted = p.totalCounts?.quieted ?? all.filter((l) => l.isQuieted).length
+    if (rosterReasonCounts) {
+      const split = splitRosterReasonCounts(rosterReasonCounts)
+      return { pricing, roster: split.roster, unmatched: split.unmatched, quieted }
     }
-  }, [exceptions, p.totalCounts])
+    if (p.totalCounts) return { pricing, roster: undefined, unmatched: undefined, quieted }
+    const openRoster = all.filter((l) => l.category === 'ROSTERING_845' && !l.isQuieted)
+    return {
+      pricing,
+      roster: openRoster.filter((l) => !isUnmatchedReason(l.reasonCode)).length,
+      unmatched: openRoster.filter((l) => isUnmatchedReason(l.reasonCode)).length,
+      quieted,
+    }
+  }, [exceptions, p.totalCounts, rosterReasonCounts])
   const queueBase = useMemo(() => {
     if (view === 'QUIETED') return searched.filter((l) => l.isQuieted)
     if (view === 'RULES') return []
@@ -342,6 +352,12 @@ export function ExceptionWorkbench(p: Props) {
       return searched.filter(
         (l) => (l.reasonCode === 'ROSTER_CONTRACT_DATES' || l.reasonCode === 'PRICE_CONTRACT_DATES') && (showQuieted || !l.isQuieted),
       )
+    }
+    if (view === 'UNMATCHED_IDS') {
+      return searched.filter((l) => l.category === 'ROSTERING_845' && isUnmatchedReason(l.reasonCode) && (showQuieted || !l.isQuieted))
+    }
+    if (view === 'ROSTERING_845') {
+      return searched.filter((l) => l.category === 'ROSTERING_845' && !isUnmatchedReason(l.reasonCode) && (showQuieted || !l.isQuieted))
     }
     return searched.filter((l) => l.category === view && (showQuieted || !l.isQuieted))
   }, [searched, view, showQuieted])
@@ -358,6 +374,7 @@ export function ExceptionWorkbench(p: Props) {
     ])
       .then(([rosterRes, pricingRes]) => {
         if (cancelled) return
+        if (rosterRes) setRosterReasonCounts(rosterRes)
         if (!rosterRes && !pricingRes) return
         setContractHeaderCount((rosterRes?.ROSTER_CONTRACT_DATES ?? 0) + (pricingRes?.PRICE_CONTRACT_DATES ?? 0))
       })
@@ -368,17 +385,21 @@ export function ExceptionWorkbench(p: Props) {
   }, [timeframe, p.totalCounts])
 
   useEffect(() => {
-    if ((view !== 'PRICING_845' && view !== 'ROSTERING_845') || debouncedQuery || showQuieted) {
+    const reasonView = view === 'PRICING_845' || view === 'ROSTERING_845' || view === 'UNMATCHED_IDS'
+    if (!reasonView || debouncedQuery || showQuieted) {
       setServerReasonCounts(null)
       setServerCountsFailed(false)
       return
     }
     let cancelled = false
-    void listWorkbenchReasonCounts(timeframe, view)
+    const category = view === 'PRICING_845' ? 'PRICING_845' : 'ROSTERING_845'
+    void listWorkbenchReasonCounts(timeframe, category)
       .then((res) => {
         if (cancelled) return
-        setServerReasonCounts(res)
+        const scoped = res && view !== 'PRICING_845' ? reasonCountsForView(view, res) : res
+        setServerReasonCounts(scoped)
         setServerCountsFailed(res === null)
+        if (res && category === 'ROSTERING_845') setRosterReasonCounts(res)
       })
       .catch(() => {
         if (cancelled) return
@@ -550,9 +571,12 @@ export function ExceptionWorkbench(p: Props) {
           changeView('ROSTERING_845')
           break
         case '4':
-          changeView('QUIETED')
+          changeView('UNMATCHED_IDS')
           break
         case '5':
+          changeView('QUIETED')
+          break
+        case '6':
           changeView('RULES')
           break
         case '?':
@@ -645,7 +669,8 @@ export function ExceptionWorkbench(p: Props) {
   )
 
   const ruleDisabledMsg = !perms.canQuiet ? 'Your role is read-only' : undefined
-  const isQueue = view === 'PRICING_845' || view === 'ROSTERING_845' || view === 'CONTRACT_HEADER'
+  const rosterColumns = view === 'ROSTERING_845' || view === 'UNMATCHED_IDS'
+  const isQueue = view === 'PRICING_845' || rosterColumns || view === 'CONTRACT_HEADER'
 
   return (
     <section className="panel overflow-hidden">
@@ -669,8 +694,9 @@ export function ExceptionWorkbench(p: Props) {
         {tabBtn('CONTRACT_HEADER', 'Contract Header Exceptions', contractHeaderCount, '1')}
         {tabBtn('PRICING_845', 'Pricing 845 Exceptions', counts.pricing, '2')}
         {tabBtn('ROSTERING_845', 'Rostering 845 Exceptions', counts.roster, '3')}
-        {tabBtn('QUIETED', 'Quieted Lines', counts.quieted, '4')}
-        {tabBtn('RULES', 'Quiet Rules', rules.length, '5')}
+        {tabBtn('UNMATCHED_IDS', 'Unmatched identifiers', counts.unmatched, '4')}
+        {tabBtn('QUIETED', 'Quieted Lines', counts.quieted, '5')}
+        {tabBtn('RULES', 'Quiet Rules', rules.length, '6')}
         {view !== 'RULES' && (
         <div className="relative ml-auto w-80 py-1.5">
           <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
@@ -728,7 +754,7 @@ export function ExceptionWorkbench(p: Props) {
                 {code} ({n})
               </button>
             ))}
-            {serverCountsFailed && (view === 'PRICING_845' || view === 'ROSTERING_845') && (
+            {serverCountsFailed && (view === 'PRICING_845' || rosterColumns) && (
               <span className="ml-1 text-[11px] text-amber-300" title="The database did not return open-line totals. Counts shown are only the rows on this page.">
                 ⚠ Totals unavailable (showing loaded rows only). Apply migration 0056 or check the database.
               </span>
@@ -807,7 +833,7 @@ export function ExceptionWorkbench(p: Props) {
                         {sortHeader('uom', 'UOM')}
                       </>
                     )}
-                    {view === 'ROSTERING_845' && (
+                    {rosterColumns && (
                       <>
                         {sortHeader('customer', 'Customer')}
                         {sortHeader('tradeOrg', 'Trade org #')}
@@ -991,7 +1017,7 @@ export function ExceptionWorkbench(p: Props) {
                             <td className={cx('td', l.reasonCode === 'UOM_MISMATCH' && 'text-amber-300')}>{l.uom}</td>
                           </>
                         )}
-                        {view === 'ROSTERING_845' && (
+                        {rosterColumns && (
                           <>
                             <td className="td">
                               <div>{l.customerName}</div>
@@ -1119,7 +1145,7 @@ export function ExceptionWorkbench(p: Props) {
               ['q', 'Quiet selected (or focused) lines'],
               ['u', 'Unquiet / restore selected (or focused) lines'],
               ['n', 'New quiet rule from the focused line (managers+)'],
-              ['1 2 3 4', 'Pricing / Rostering / Quieted / Rules'],
+              ['1 2 3 4 5 6', 'Header / Pricing / Rostering / Unmatched / Quieted / Rules'],
               ['Esc', 'Clear selection'],
               ['/', 'Focus global search'],
               ['Shift + click', 'Range-select checkboxes'],

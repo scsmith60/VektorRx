@@ -9,6 +9,7 @@ import {
   createQuietRule,
   dataMode,
   deleteQuietRule,
+  listWorkbenchReasonCounts,
   quietExceptionLines,
   releaseSync,
   requestFull,
@@ -17,6 +18,7 @@ import {
   syncEdiToSap,
   unquietExceptionLines,
 } from '../services/vektorRxApi'
+import { isUnmatchedReason, splitRosterReasonCounts } from '../lib/exceptionQueue'
 import { withQuiet, withoutQuiet } from '../lib/quiet'
 import { CommandBar } from './CommandBar'
 import { KpiStrip } from './KpiStrip'
@@ -96,15 +98,42 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
       ? 'overview'
       : prefs.tab
 
-  const activeCounts = useMemo(() => {
-    if (snapshot?.exceptionCounts) return snapshot.exceptionCounts
-    const ex = snapshot?.exceptions ?? []
-    return {
-      pricing: ex.filter((l) => l.category === 'PRICING_845' && !l.isQuieted).length,
-      roster: ex.filter((l) => l.category === 'ROSTERING_845' && !l.isQuieted).length,
-      quieted: ex.filter((l) => l.isQuieted).length,
+  const [rosterReasonCounts, setRosterReasonCounts] = useState<Record<string, number> | null>(null)
+  useEffect(() => {
+    if (!snapshot) return
+    let cancelled = false
+    void listWorkbenchReasonCounts(snapshot.timeframe, 'ROSTERING_845')
+      .then((res) => {
+        if (!cancelled) setRosterReasonCounts(res)
+      })
+      .catch(() => {
+        if (!cancelled) setRosterReasonCounts(null)
+      })
+    return () => {
+      cancelled = true
     }
-  }, [snapshot])
+  }, [snapshot?.timeframe, snapshot?.generatedAt])
+
+  const activeCounts = useMemo(() => {
+    const ex = snapshot?.exceptions ?? []
+    const pricing = snapshot?.exceptionCounts?.pricing ?? ex.filter((l) => l.category === 'PRICING_845' && !l.isQuieted).length
+    const quieted = snapshot?.exceptionCounts?.quieted ?? ex.filter((l) => l.isQuieted).length
+    if (rosterReasonCounts) {
+      const split = splitRosterReasonCounts(rosterReasonCounts)
+      return { pricing, roster: split.roster, unmatched: split.unmatched, quieted }
+    }
+    if (snapshot?.exceptionCounts) {
+      // Reason counts have not arrived yet. Keep the combined roster total so the active badge stays whole.
+      return { pricing, roster: snapshot.exceptionCounts.roster, unmatched: 0, quieted }
+    }
+    const openRoster = ex.filter((l) => l.category === 'ROSTERING_845' && !l.isQuieted)
+    return {
+      pricing,
+      roster: openRoster.filter((l) => !isUnmatchedReason(l.reasonCode)).length,
+      unmatched: openRoster.filter((l) => isUnmatchedReason(l.reasonCode)).length,
+      quieted,
+    }
+  }, [snapshot, rosterReasonCounts])
 
   /* ---------------- mutations (optimistic + audited server-side) ---------------- */
 
@@ -336,7 +365,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
 
   const tabs: { id: MainTab; label: string; badge?: number; show: boolean }[] = [
     { id: 'overview', label: 'Overview', show: true },
-    { id: 'exceptions', label: '845 Exceptions', badge: activeCounts.pricing + activeCounts.roster, show: true },
+    { id: 'exceptions', label: '845 Exceptions', badge: activeCounts.pricing + activeCounts.roster + activeCounts.unmatched, show: true },
     { id: 'contracts', label: 'Contracts Not Loaded', badge: snapshot?.unloadedContracts.filter((c) => c.stagingStatus !== 'IGNORED').length, show: true },
     { id: 'highlights', label: 'Weekly & YTD Highlights', show: true },
     { id: 'query', label: 'Query Center', show: permissions.canQuery },

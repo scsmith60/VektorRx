@@ -25,6 +25,7 @@ import type {
   SyncSchedule,
   SyncStatus,
 } from '../types'
+import { isUnmatchedReason } from '../lib/exceptionQueue'
 import { DEFAULT_SCHEDULE } from '../lib/schedule'
 import { getMockDataset } from '../data/mockVektorRxData'
 import { applyQuietRules, normalizeQuiet, withQuiet, withoutQuiet } from '../lib/quiet'
@@ -281,13 +282,16 @@ export const demoSource: DataSource = {
     const { lines } = resolveExceptions(new Date())
     let rows = lines
       .filter((line) => new Date(line.receivedAt).getTime() >= sinceMs)
-      .filter((line) =>
-        req.view === 'QUIETED'
-          ? line.isQuieted
-          : req.view === 'CONTRACT_HEADER'
-            ? (line.reasonCode === 'ROSTER_CONTRACT_DATES' || line.reasonCode === 'PRICE_CONTRACT_DATES') && (req.showQuieted || !line.isQuieted)
-            : line.category === req.view && (req.showQuieted || !line.isQuieted),
-      )
+      .filter((line) => {
+        if (req.view === 'QUIETED') return line.isQuieted
+        if (req.view === 'CONTRACT_HEADER') {
+          return (line.reasonCode === 'ROSTER_CONTRACT_DATES' || line.reasonCode === 'PRICE_CONTRACT_DATES') && (req.showQuieted || !line.isQuieted)
+        }
+        if (!(req.showQuieted || !line.isQuieted)) return false
+        if (req.view === 'UNMATCHED_IDS') return line.category === 'ROSTERING_845' && isUnmatchedReason(line.reasonCode)
+        if (req.view === 'ROSTERING_845') return line.category === 'ROSTERING_845' && !isUnmatchedReason(line.reasonCode)
+        return line.category === req.view
+      })
       .filter((line) => !req.reasonCode || line.reasonCode === req.reasonCode)
       .filter((line) => !req.contractNumbers || req.contractNumbers.includes(line.contractNumber))
       .filter((line) => !term || [line.contractNumber, line.ndc, line.manufacturer, line.customerName, line.customerAccount, line.deaNumber, line.hin, line.id340b, line.batchId, line.reasonCode, line.itemDescription].filter(Boolean).join(' ').toLowerCase().includes(term))
