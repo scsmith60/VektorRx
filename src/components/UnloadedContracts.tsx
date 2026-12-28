@@ -658,11 +658,10 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
               </div>
             )}
 
-            {reasonTarget.action !== 'IGNORE' && (
             <div className="space-y-1.5">
               <span className="panel-title">Quick reasons</span>
               <div className="flex flex-wrap gap-1.5">
-                {REASON_META[reasonTarget.action].presets.map((p) => (
+                {(reasonTarget.action === 'IGNORE' ? (['Verified as loaded'] as const) : REASON_META[reasonTarget.action].presets).map((p) => (
                   <button
                     key={p}
                     type="button"
@@ -674,7 +673,6 @@ export function UnloadedContracts({ contracts, canStage, onStage }: Props) {
                 ))}
               </div>
             </div>
-            )}
 
             <label className="block space-y-1">
               <span className="panel-title">{REASON_META[reasonTarget.action].question}</span>
