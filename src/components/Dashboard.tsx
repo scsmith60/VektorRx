@@ -120,11 +120,11 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
     const quieted = snapshot?.exceptionCounts?.quieted ?? ex.filter((l) => l.isQuieted).length
     if (rosterReasonCounts) {
       const split = splitRosterReasonCounts(rosterReasonCounts)
-      return { pricing, roster: split.roster, unmatched: split.unmatched, quieted }
+      return { pricing, roster: split.roster, unmatched: split.unmatched, quieted, ready: true }
     }
     if (snapshot?.exceptionCounts) {
-      // Reason counts have not arrived yet. Keep the combined roster total so the active badge stays whole.
-      return { pricing, roster: snapshot.exceptionCounts.roster, unmatched: 0, quieted }
+      // The hourly roster total still includes some unmatched identifiers. Wait for the reason split.
+      return { pricing, roster: 0, unmatched: 0, quieted, ready: false }
     }
     const openRoster = ex.filter((l) => l.category === 'ROSTERING_845' && !l.isQuieted)
     return {
@@ -132,6 +132,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
       roster: openRoster.filter((l) => !isUnmatchedReason(l.reasonCode)).length,
       unmatched: openRoster.filter((l) => isUnmatchedReason(l.reasonCode)).length,
       quieted,
+      ready: true,
     }
   }, [snapshot, rosterReasonCounts])
 
@@ -365,7 +366,7 @@ export function Dashboard({ user, permissions, onSignOut, onChangePassword }: Pr
 
   const tabs: { id: MainTab; label: string; badge?: number; show: boolean }[] = [
     { id: 'overview', label: 'Overview', show: true },
-    { id: 'exceptions', label: '845 Exceptions', badge: activeCounts.pricing + activeCounts.roster + activeCounts.unmatched, show: true },
+    { id: 'exceptions', label: '845 Exceptions', badge: activeCounts.ready ? activeCounts.pricing + activeCounts.roster : undefined, show: true },
     { id: 'contracts', label: 'Contracts Not Loaded', badge: snapshot?.unloadedContracts.filter((c) => c.stagingStatus !== 'IGNORED').length, show: true },
     { id: 'highlights', label: 'Weekly & YTD Highlights', show: true },
     { id: 'query', label: 'Query Center', show: permissions.canQuery },
