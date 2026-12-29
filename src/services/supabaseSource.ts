@@ -22,6 +22,7 @@ import type {
   ExpiryDetailRow,
   ExpiryKind,
   ManagedUser,
+  PriceConversionRule,
   QueryRequest,
   QueryResult,
   QuietedExpiryContract,
@@ -44,6 +45,7 @@ import { buildExpirySummary } from '../lib/expiry'
 import { sapCustomerAccount } from '../lib/format'
 import { UNMATCHED_REASON_CODES, UNMATCHED_REASON_IN } from '../lib/exceptionQueue'
 import { deriveConditions } from '../lib/quiet'
+import { DUPLICATE_PRICE_CONVERSION } from '../lib/priceConversion'
 import { isoDay } from '../lib/dates'
 import { requireSupabase } from '../lib/supabase'
 import { assertQueryTable, type DataSource, type RawData } from './sources'
@@ -260,6 +262,29 @@ const mapComparison = (r: Row): EdiVsSapComparisonRow => {
     sapConditionStatus: (os(r.sap_condition_status) ?? 'ACTIVE') as EdiVsSapComparisonRow['sapConditionStatus'],
     issues: ((r.issues as string[] | null) ?? []) as ComparisonIssue[],
   }
+}
+
+const mapPriceConversion = (r: Row): PriceConversionRule => ({
+  id: s(r.id),
+  productName: s(r.product_name),
+  strengthUnit: s(r.strength_unit),
+  contractNumber: os(r.contract_number),
+  tolerance: n(r.tolerance),
+  note: s(r.note),
+  enabled: r.enabled === true,
+  createdBy: s(r.created_by),
+  createdAt: iso(r.created_at),
+  recheckedAt: oiso(r.rechecked_at),
+  recheckNote: os(r.recheck_note),
+})
+
+async function writePriceConversion(values: Row, id?: string): Promise<PriceConversionRule> {
+  const table = requireSupabase().from('price_conversion_rules')
+  const { data, error } = await (id ? table.update(values).eq('id', id) : table.insert(values)).select('*').maybeSingle()
+  if (error?.code === '23505') throw new Error(DUPLICATE_PRICE_CONVERSION)
+  fail(error)
+  if (!data) throw new Error('That rule was not saved. It may have been deleted, or your role cannot manage rules.')
+  return mapPriceConversion(data as Row)
 }
 
 const mapRule = (r: Row): QuietRule => ({
@@ -574,6 +599,37 @@ export const supabaseSource: DataSource = {
     fail(restore.error)
     const { error } = await sb.from('quiet_rules').delete().eq('id', id)
     fail(error)
+  },
+
+  async listPriceConversionRules() {
+    const { data, error } = await requireSupabase().from('price_conversion_rules').select('*').order('product_name').order('created_at')
+    if (error && (error.code === 'PGRST205' || error.code === '42P01')) return null
+    fail(error)
+    return ((data ?? []) as Row[]).map(mapPriceConversion)
+  },
+
+  savePriceConversionRule(draft, actor, id) {
+    return writePriceConversion(
+      {
+        product_name: draft.productName,
+        strength_unit: draft.strengthUnit,
+        contract_number: draft.contractNumber ?? null,
+        tolerance: draft.tolerance,
+        note: draft.note,
+        ...(id ? {} : { created_by: actor.email }),
+      },
+      id,
+    )
+  },
+
+  setPriceConversionRuleEnabled(id, enabled) {
+    return writePriceConversion({ enabled }, id)
+  },
+
+  async deletePriceConversionRule(id) {
+    const { data, error } = await requireSupabase().from('price_conversion_rules').delete().eq('id', id).select('id')
+    fail(error)
+    if (!data?.length) throw new Error('That rule was not deleted. It may already be gone, or your role cannot manage rules.')
   },
 
   async stage(contractNumber, action: StagingAction, _actor, reason?: string, manufacturer?: string, ignoreCategory?: IgnoreCategory) {

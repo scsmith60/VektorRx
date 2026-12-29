@@ -19,6 +19,7 @@ import type {
   ExpiryBucket,
   ExpiryKind,
   ManagedUser,
+  PriceConversionRuleDraft,
   QueryRequest,
   QueryResult,
   QuietDraft,
@@ -34,6 +35,7 @@ import { isHm } from '../lib/schedule'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { exceptionWindowStart, windowStart } from '../lib/dates'
 import { normalizeQuiet } from '../lib/quiet'
+import { normalizePriceConversion, priceConversionError } from '../lib/priceConversion'
 import { buildEdiStats, buildEmailSummary, buildWeeklyHighlight, buildYtdHighlight } from './aggregate'
 import { demoColumns, demoSource } from './demoSource'
 import { supabaseSource } from './supabaseSource'
@@ -109,6 +111,16 @@ export async function createQuietRule(draft: QuietRuleDraft, actor: AppUser): Pr
 
 export const setQuietRuleEnabled = (id: string, enabled: boolean) => activeSource.setRuleEnabled(id, enabled)
 export const deleteQuietRule = (id: string) => activeSource.deleteRule(id)
+
+export const listPriceConversionRules = () => activeSource.listPriceConversionRules()
+export async function savePriceConversionRule(draft: PriceConversionRuleDraft, actor: AppUser, id?: string) {
+  const clean = normalizePriceConversion(draft)
+  const problem = priceConversionError(clean)
+  if (problem) throw new Error(problem)
+  return activeSource.savePriceConversionRule(clean, actor, id)
+}
+export const setPriceConversionRuleEnabled = (id: string, enabled: boolean) => activeSource.setPriceConversionRuleEnabled(id, enabled)
+export const deletePriceConversionRule = (id: string) => activeSource.deletePriceConversionRule(id)
 
 /** Stage / hold / request info / ignore / reactivate a contract that is in the 845 feed but not posted in SAP. */
 export const stageUnloadedContract = (

@@ -12,6 +12,7 @@ import { Badge, EmptyState, Modal, SectionHeader } from './ui'
 import { cx, severityTone } from './uiUtils'
 import { QuietDialog, RuleDialog } from './QuietDialogs'
 import { QuietRulesPanel } from './QuietRulesPanel'
+import { PriceConversionPanel } from './PriceConversionPanel'
 import { withQuiet, withoutQuiet, type QuietState } from '../lib/quiet'
 
 type View = 'CONTRACT_HEADER' | 'PRICING_845' | 'ROSTERING_845' | 'UNMATCHED_IDS' | 'QUIETED' | 'RULES'
@@ -540,6 +541,7 @@ export function ExceptionWorkbench(p: Props) {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
       if (quietTargets || ruleSeed || ruleToDelete) return
+      if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return
       const idx = focusId ? shown.findIndex((l) => l.id === focusId) : -1
       const move = (d: number) => {
         if (!shown.length) return
@@ -723,7 +725,7 @@ export function ExceptionWorkbench(p: Props) {
         {tabBtn('ROSTERING_845', 'Rostering 845 Exceptions', counts.roster, '3')}
         {tabBtn('UNMATCHED_IDS', 'Unmatched identifiers', counts.unmatched, '4')}
         {tabBtn('QUIETED', 'Quieted Lines', counts.quieted, '5')}
-        {tabBtn('RULES', 'Quiet Rules', rules.length, '6')}
+        {tabBtn('RULES', 'Rules', undefined, '6')}
         {view !== 'RULES' && (
         <div className="relative ml-auto w-80 py-1.5">
           <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
@@ -751,7 +753,10 @@ export function ExceptionWorkbench(p: Props) {
       </div>
 
       {view === 'RULES' ? (
-        <QuietRulesPanel rules={rules} canManage={perms.canManageRules} onNew={() => setRuleSeed({})} onToggle={(id, en) => void p.onToggleRule(id, en)} onDelete={setRuleToDelete} />
+        <>
+          <QuietRulesPanel rules={rules} canManage={perms.canManageRules} onNew={() => setRuleSeed({})} onToggle={(id, en) => void p.onToggleRule(id, en)} onDelete={setRuleToDelete} />
+          <PriceConversionPanel canManage={perms.canManageRules} />
+        </>
       ) : (
         <>
           {/* reason-code chips */}

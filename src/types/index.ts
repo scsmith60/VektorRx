@@ -385,6 +385,29 @@ export interface QuietRuleDraft {
   expiresInDays?: number
 }
 
+/** Fields of a price conversion rule that a manager edits (migration 0082). */
+export interface PriceConversionRuleDraft {
+  /** Matches the start of a word in the SAP product description. */
+  productName: string
+  /** The EDI price is divided by the number before this unit, e.g. 2000 in "2000 IU". */
+  strengthUnit: string
+  /** undefined = every contract. */
+  contractNumber?: string
+  /** Largest allowed difference in dollars after conversion. */
+  tolerance: number
+  note: string
+}
+
+export interface PriceConversionRule extends PriceConversionRuleDraft {
+  id: string
+  enabled: boolean
+  createdBy: string
+  createdAt: string
+  /** Set by the sync agent once existing open lines were rechecked. */
+  recheckedAt?: string
+  recheckNote?: string
+}
+
 /* ------------------------------------------------------------------ */
 /* Highlights                                                          */
 /* ------------------------------------------------------------------ */

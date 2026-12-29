@@ -13,6 +13,7 @@ import type {
   ExpiryDetailRow,
   ExpiryKind,
   ManagedUser,
+  PriceConversionRule,
   QueryFilter,
   QueryRequest,
   QueryResult,
@@ -30,6 +31,7 @@ import { DEFAULT_SCHEDULE } from '../lib/schedule'
 import { getMockDataset } from '../data/mockVektorRxData'
 import { applyQuietRules, normalizeQuiet, withQuiet, withoutQuiet } from '../lib/quiet'
 import { DAY_MS } from '../lib/dates'
+import { DUPLICATE_PRICE_CONVERSION } from '../lib/priceConversion'
 import { demoStore } from './storage'
 import { DEMO_USERS, generateTempPassword, getAllDemoUsers } from './demoUsers'
 import { assertQueryTable, type DataSource, type RawData } from './sources'
@@ -49,6 +51,53 @@ const demoStagingKey = (manufacturer: string | undefined, contractNumber: string
 
 function currentRules(): QuietRule[] {
   return demoStore.rules.get() ?? getMockDataset().quietRules
+}
+
+function currentPriceConversions(): PriceConversionRule[] {
+  const saved = demoStore.priceConversions.get()
+  if (saved) return saved
+  const at = new Date(Date.now() - DAY_MS).toISOString()
+  return [
+    ['BENEFIX', '5 products · 19 variances cleared'],
+    ['XYNTHA', '9 products · 43 variances cleared'],
+  ].map(([productName, recheckNote]) => ({
+    id: `PC-${productName}`,
+    productName,
+    strengthUnit: 'IU',
+    tolerance: 0,
+    note: 'Pfizer sends the vial price on the 845; SAP holds the price per IU.',
+    enabled: true,
+    createdBy: 'system',
+    createdAt: at,
+    recheckedAt: at,
+    recheckNote,
+  }))
+}
+
+/** Mirrors the price_conversion_rules_guard trigger: a changed or re-enabled rule waits for the next sync. */
+function saveDemoPriceConversion(next: PriceConversionRule): PriceConversionRule {
+  const rules = currentPriceConversions()
+  if (rules.some((r) => r.id !== next.id && r.productName === next.productName && (r.contractNumber ?? '') === (next.contractNumber ?? ''))) {
+    throw new Error(DUPLICATE_PRICE_CONVERSION)
+  }
+  const prev = rules.find((r) => r.id === next.id)
+  const stale =
+    prev &&
+    ((next.enabled && !prev.enabled) ||
+      prev.productName !== next.productName ||
+      prev.strengthUnit !== next.strengthUnit ||
+      (prev.contractNumber ?? '') !== (next.contractNumber ?? '') ||
+      prev.tolerance !== next.tolerance)
+  const rule = stale ? { ...next, recheckedAt: undefined, recheckNote: undefined } : next
+  const all = prev ? rules.map((r) => (r.id === rule.id ? rule : r)) : [...rules, rule]
+  demoStore.priceConversions.set(all.sort((a, b) => a.productName.localeCompare(b.productName)))
+  return rule
+}
+
+function findDemoPriceConversion(id: string): PriceConversionRule {
+  const rule = currentPriceConversions().find((r) => r.id === id)
+  if (!rule) throw new Error('That rule no longer exists.')
+  return rule
 }
 
 function resolveExceptions(now: Date): { lines: Edi845ExceptionLine[]; rules: QuietRule[] } {
@@ -166,6 +215,25 @@ export const demoSource: DataSource = {
     const o = demoStore.quietOverrides.get()
     for (const l of resolveExceptions(new Date()).lines) if (l.quietRuleId === id) o[l.id] = null
     demoStore.quietOverrides.set(o)
+  },
+
+  async listPriceConversionRules() {
+    return currentPriceConversions()
+  },
+
+  async savePriceConversionRule(draft, actor, id) {
+    const base = id
+      ? findDemoPriceConversion(id)
+      : { id: `PC-${Date.now().toString(36)}`, enabled: true, createdBy: actor.fullName, createdAt: new Date().toISOString() }
+    return saveDemoPriceConversion({ ...base, ...draft })
+  },
+
+  async setPriceConversionRuleEnabled(id, enabled) {
+    return saveDemoPriceConversion({ ...findDemoPriceConversion(id), enabled })
+  },
+
+  async deletePriceConversionRule(id) {
+    demoStore.priceConversions.set(currentPriceConversions().filter((r) => r.id !== id))
   },
 
   async stage(contractNumber, action: StagingAction, actor, reason?: string, manufacturer?: string, ignoreCategory?: IgnoreCategory) {

@@ -16,6 +16,8 @@ import type {
   ExpirySummary,
   ManagedUser,
   ExceptionCode,
+  PriceConversionRule,
+  PriceConversionRuleDraft,
   QueryRequest,
   QueryResult,
   QuietDraft,
@@ -82,6 +84,12 @@ export interface DataSource {
   createRule(draft: QuietRuleDraft, actor: AppUser): Promise<{ rule: QuietRule; matched: number }>
   setRuleEnabled(id: string, enabled: boolean): Promise<void>
   deleteRule(id: string): Promise<void>
+  /** Null when migration 0082 is not installed yet. */
+  listPriceConversionRules(): Promise<PriceConversionRule[] | null>
+  /** Creates a rule, or updates the one with this id. */
+  savePriceConversionRule(draft: PriceConversionRuleDraft, actor: AppUser, id?: string): Promise<PriceConversionRule>
+  setPriceConversionRuleEnabled(id: string, enabled: boolean): Promise<PriceConversionRule>
+  deletePriceConversionRule(id: string): Promise<void>
   /** Keyed by manufacturer + contract number (migration 0024): same number, different manufacturer = different row. */
   stage(contractNumber: string, action: StagingAction, actor: AppUser, reason?: string, manufacturer?: string, ignoreCategory?: IgnoreCategory): Promise<void>
   /** Full who/when/why history for one contract's staging changes (migration 0023). */

@@ -4,7 +4,7 @@
  *  - Quieted states, quiet rules and contract staging while in demo mode (until the backend is wired)
  * When Supabase is configured those mutations go to Postgres instead and only prefs stay local.
  */
-import type { AppUser, IgnoreCategory, QuietRule, StagingAuditRecord, StagingStatus, SyncSchedule, Timeframe } from '../types'
+import type { AppUser, IgnoreCategory, PriceConversionRule, QuietRule, StagingAuditRecord, StagingStatus, SyncSchedule, Timeframe } from '../types'
 import type { QuietState } from '../lib/quiet'
 
 const NS = 'vektorrx.v1.'
@@ -56,6 +56,10 @@ export const demoStore = {
   rules: {
     get: () => read<QuietRule[] | null>('demo.rules', null),
     set: (v: QuietRule[]) => write('demo.rules', v),
+  },
+  priceConversions: {
+    get: () => read<PriceConversionRule[] | null>('demo.priceConversions', null),
+    set: (v: PriceConversionRule[]) => write('demo.priceConversions', v),
   },
   staging: {
     get: () => read<Record<string, { status: StagingStatus; by: string; at: string; ignoreReason?: string; ignoreCategory?: IgnoreCategory; stagingReason?: string; ignoredLineCount?: number }>>('demo.staging', {}),
