@@ -858,7 +858,9 @@ export const supabaseSource: DataSource = {
       .limit(req.limit)
     if (req.view === 'QUIETED') q = q.eq('is_quieted', true)
     else if (req.view === 'CONTRACT_HEADER') {
-      q = q.in('reason_code', ['ROSTER_CONTRACT_DATES', 'PRICE_CONTRACT_DATES'])
+      // category leads edi845_exceptions_open_unquieted_reason_idx. Without it Postgres
+      // reads every open row in the window and can hit the statement timeout.
+      q = q.in('category', ['ROSTERING_845', 'PRICING_845']).in('reason_code', ['ROSTER_CONTRACT_DATES', 'PRICE_CONTRACT_DATES'])
       if (!req.showQuieted) q = q.eq('is_quieted', false)
     } else if (req.view === 'UNMATCHED_IDS') {
       q = q.eq('category', 'ROSTERING_845').in('reason_code', [...UNMATCHED_REASON_CODES])

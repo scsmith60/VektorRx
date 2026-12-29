@@ -224,7 +224,7 @@ export function ExceptionWorkbench(p: Props) {
   const [rows, setRows] = useState<Edi845ExceptionLine[]>([])
   const [cursor, setCursor] = useState<{ receivedAt: string; id: string } | null>(null)
   const [hasMore, setHasMore] = useState(false)
-  const [loadingMore, setLoadingMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
   const pageRequest = useRef(0)
@@ -841,7 +841,9 @@ export function ExceptionWorkbench(p: Props) {
               if (el.scrollTop + el.clientHeight >= el.scrollHeight - 240) void loadPage(false, cursor)
             }}
           >
-            {shown.length === 0 ? (
+            {shown.length === 0 && loadingMore ? (
+              <EmptyState title="Loading exceptions…" hint="Reading the open lines for this tab." />
+            ) : shown.length === 0 ? (
               <EmptyState
                 title={loadError ? 'Could not load exceptions' : view === 'QUIETED' ? 'No quieted lines' : 'No active exceptions'}
                 hint={loadError ?? (view === 'QUIETED' ? 'Lines you quiet appear here with who / when / why, and can be restored in one click.' : 'Nothing received in the last 30 days matches this search and these filters - or the queue is clear.')}
