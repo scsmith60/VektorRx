@@ -311,7 +311,7 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
                     onChange={(e) => set({ miraRecheckEnabled: e.target.checked })}
                   />
                   <b>Recheck open MIRA manual exceptions</b>
-                  <span className="text-slate-500">(clears manual pricing rows once loaded in SAP)</span>
+                  <span className="text-slate-500">(open flags, newly seen customers or products, and contracts that just loaded)</span>
                 </label>
                 {canEdit && (
                   <button
@@ -319,7 +319,7 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
                     className="btn text-xs"
                     disabled={agentBusy || miraRechecking || miraRecheckQueued || draft.miraRecheckReady === false}
                     onClick={() => void handleMiraRecheckNow()}
-                    title={agentBusy || miraRecheckQueued ? 'Already queued or running on the VPN agent' : 'Queue an immediate recheck of open, non-quieted MIRA manual exceptions on the VPN agent'}
+                    title={agentBusy || miraRecheckQueued ? 'Already queued or running on the VPN agent' : 'Queue an immediate recheck of open MIRA flags, newly seen customers or products, and contracts that just loaded'}
                   >
                     <RefreshCw size={12} className={miraRechecking || miraRecheckQueued ? 'animate-spin' : ''} />
                     {miraRechecking ? 'Queuing…' : miraRecheckQueued ? 'Queued…' : 'Recheck now'}
@@ -327,7 +327,7 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
                 )}
               </div>
               <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
-                Only queries Fabric for archived MIRA batches that still have open, non-quieted pricing exceptions — cleared and quieted batches are skipped.
+                The short pass keeps rechecking open roster and pricing flags, so a customer or product loaded in Vistex can leave the workbench on that pass. Every interval below, the full check also covers unmatched HIN / DEA / product lines and a contract that was not loaded and now is. Quieted unmatched lines stay quiet while SAP still lacks that customer or product.
               </p>
               <div className="mt-3 grid gap-3 md:grid-cols-2">
                 <label className="block space-y-1">
@@ -347,7 +347,7 @@ export function SchedulePanel({ actor, canEdit, sync, syncing, onSyncNow, onRequ
                       </option>
                     ))}
                   </select>
-                  <span className="block text-[11px] text-slate-500">Per-batch cooldown (+small stagger so batches don&apos;t spike together)</span>
+                  <span className="block text-[11px] text-slate-500">Full check, including unmatched HIN and DEA, using the interval saved here.</span>
                 </label>
               </div>
               {draft.miraRecheckReady === false && (
