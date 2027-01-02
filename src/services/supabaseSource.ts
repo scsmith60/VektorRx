@@ -77,9 +77,10 @@ function prefixEnd(prefix: string): string {
 }
 
 /**
- * Digit searches match a contract or customer-account prefix.
+ * Digit searches match a contract, customer-account, or trade org prefix.
  * Range bounds can use a btree; a leading-wildcard LIKE cannot.
  * Customer accounts are stored without leading zeros (1xxxxxxx) and sometimes still padded.
+ * Trade org numbers are stored with leading zeros trimmed.
  */
 function digitPrefixFilter(term: string): string | null {
   const digits = term.replace(/\s+/g, '')
@@ -88,11 +89,14 @@ function digitPrefixFilter(term: string): string | null {
     ? [digits]
     : [...new Set([digits, digits.padStart(10, '0')])]
   const columns = ['contract_number', 'customer_account']
-  return columns
-    .flatMap((column) =>
-      prefixes.map((prefix) => `and(${column}.gte.${prefix},${column}.lt.${prefixEnd(prefix)})`),
-    )
-    .join(',')
+  const ranges = columns.flatMap((column) =>
+    prefixes.map((prefix) => `and(${column}.gte.${prefix},${column}.lt.${prefixEnd(prefix)})`),
+  )
+  const tradeOrg = digits.replace(/^0+/, '') || digits
+  if (/^\d{4,12}$/.test(tradeOrg)) {
+    ranges.push(`and(trade_org.gte.${tradeOrg},trade_org.lt.${prefixEnd(tradeOrg)})`)
+  }
+  return ranges.join(',')
 }
 
 const EXCEPTION_TEXT_COLUMNS = [
@@ -101,6 +105,7 @@ const EXCEPTION_TEXT_COLUMNS = [
   'manufacturer',
   'customer_name',
   'customer_account',
+  'trade_org',
   'dea_number',
   'hin',
   'id_340b',

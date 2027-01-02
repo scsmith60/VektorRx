@@ -187,7 +187,6 @@ function collapseContractHeaderRows(rows: Edi845ExceptionLine[]): Edi845Exceptio
   const out: Edi845ExceptionLine[] = []
   for (const row of rows) {
     const key = [
-      row.reasonCode,
       row.contractNumber,
       row.manufacturer,
       row.effectiveDate,
@@ -731,7 +730,7 @@ export function ExceptionWorkbench(p: Props) {
           <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             className="input !pl-8 !pr-7"
-            placeholder="Search contract, customer #, NDC, manufacturer…"
+            placeholder="Search contract, customer #, trade org, NDC…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === 'Escape' && (setQuery(''), e.currentTarget.blur())}
